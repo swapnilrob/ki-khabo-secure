@@ -10,6 +10,7 @@ import { isPremiumActive } from "./rewardController.js";
 import sendEmail from "../utils/sendEmail.js";
 import { checkImageUrl, replaceImage } from "../utils/images.js";
 import { deleteUserAccount } from "../utils/deleteAccount.js";
+import { deleteUserKeys } from "../security/keyStore.js";
 
 const RESET_MINUTES = 30;
 const MIN_PASSWORD = 6;
@@ -125,7 +126,8 @@ export const registerOwner = asyncHandler(async (req, res) => {
       },
     });
   } catch (error) {
-    await User.findByIdAndDelete(owner._id);
+    await User.deleteOne({ _id: owner._id });
+    await deleteUserKeys(owner._id);
     throw error;
   }
 });

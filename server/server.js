@@ -32,11 +32,28 @@ import notificationRoutes from "./routes/notificationRoutes.js";
 import orderChatRoutes from "./routes/orderChatRoutes.js";
 import imageRoutes from "./routes/imageRoutes.js";
 import postRoutes from "./routes/postRoutes.js";
+import keyRoutes from "./routes/keyRoutes.js";
+import { checkMasterKey } from "./security/keyStore.js";
+import { getIndexKey } from "./security/secrets.js";
+import User from "./models/User.js";
 import { startReminderScheduler } from "./utils/mealPlanReminders.js";
 import { initRealtime } from "./utils/realtime.js";
 
 dotenv.config();
-connectDB();
+// Without the right keys no user data can be read or saved, so don't start
+connectDB()
+  .then(async () => {
+    getIndexKey();
+    await checkMasterKey();
+    // Accounts saved before encryption was added can't log in until converted
+    if (await User.collection.findOne({ email: { $exists: true } }, { projection: { _id: 1 } })) {
+      throw new Error('This database still has unencrypted accounts. Run "npm run encrypt:data" once, then start again.');
+    }
+  })
+  .catch((err) => {
+    console.error(`❌ ${err.message}`);
+    process.exit(1);
+  });
 
 const app = express();
 
@@ -57,6 +74,7 @@ app.get("/api/health", (req, res) =>
 
 // ─── ROUTE REGISTRY ────────────────────────────────────────────────
 app.use("/api/auth", authRoutes);
+app.use("/api/admin/keys", keyRoutes);                 // CSE447 — key management
 app.use("/api/admin", adminRoutes);
 app.use("/api/restaurants", restaurantRoutes);
 app.use("/api/nutrition", nutritionRoutes);            // Mostahid (M2-1)

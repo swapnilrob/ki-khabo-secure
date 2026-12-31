@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import api from "../api/axios";
 import AppLayout from "../components/AppLayout";
 import { Card, Badge } from "../components/ui";
@@ -151,6 +152,7 @@ export default function AdminDashboard() {
             {t.label}
           </button>
         ))}
+        <Link to="/admin/keys" className="kk-admin-tab">Encryption keys</Link>
       </div>
 
       {/* ════════ OVERVIEW ════════ */}

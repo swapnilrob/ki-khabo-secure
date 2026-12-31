@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import secureFields from "../security/secureFields.js";
 
 const orderItemSchema = new mongoose.Schema(
   {
@@ -38,7 +39,6 @@ const orderSchema = new mongoose.Schema(
     reservationDate: { type: Date, default: null },
     reservationTime: { type: String, default: "" },
     partySize: { type: Number, default: null, min: 1 },
-    specialRequests: { type: String, default: "", trim: true, maxlength: 500 },
     status: {
       type: String,
       enum: ["pending", "approved", "rejected", "rescheduled", "completed", "cancelled"],
@@ -46,11 +46,25 @@ const orderSchema = new mongoose.Schema(
     },
     rescheduledDate: { type: Date, default: null },
     rescheduledTime: { type: String, default: "" },
-    rejectionReason: { type: String, default: "", trim: true, maxlength: 500 },
     reviewEligible: { type: Boolean, default: false },
   },
   { timestamps: true }
 );
+
+// Free text between the customer and the restaurant ("wheelchair access,
+// nut allergy"). Encrypted with the customer's key.
+orderSchema.plugin(secureFields, {
+  model: "Order",
+  owner: "user",
+  fields: {
+    specialRequests: { type: String, default: "", trim: true, maxlength: 500 },
+    rejectionReason: { type: String, default: "", trim: true, maxlength: 500 },
+  },
+  groups: {
+    specialRequests: { algorithm: "rsa", fields: ["specialRequests"] },
+    rejectionReason: { algorithm: "rsa", fields: ["rejectionReason"] },
+  },
+});
 
 orderSchema.index({ restaurant: 1, createdAt: -1 });
 orderSchema.index({ user: 1, createdAt: -1 });

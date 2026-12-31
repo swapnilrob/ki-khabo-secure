@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import secureFields from "../security/secureFields.js";
 
 const restaurantSchema = new mongoose.Schema(
   {
@@ -9,7 +10,6 @@ const restaurantSchema = new mongoose.Schema(
       unique: true,
     },
     businessName: { type: String, required: true, trim: true },
-    tradeLicenseNo: { type: String, required: true, unique: true, trim: true },
     phone: { type: String, required: true },
     address: { type: String, required: true },
     city: { type: String, required: true },
@@ -46,5 +46,15 @@ const restaurantSchema = new mongoose.Schema(
 );
 
 restaurantSchema.index({ location: "2dsphere" });
+
+// The licence number is the owner's private document. The rest of a
+// restaurant's profile is public, so it stays readable and searchable.
+restaurantSchema.plugin(secureFields, {
+  model: "Restaurant",
+  owner: "owner",
+  fields: { tradeLicenseNo: { type: String, required: true, trim: true } },
+  groups: { tradeLicenseNo: { algorithm: "rsa", fields: ["tradeLicenseNo"] } },
+  blindIndexes: { tradeLicenseNo: "tradeLicenseIndex" },
+});
 
 export default mongoose.model("Restaurant", restaurantSchema);
