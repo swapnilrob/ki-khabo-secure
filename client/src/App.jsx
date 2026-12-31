@@ -15,6 +15,7 @@ import ProfilePreferences from "./pages/ProfilePreferences";
 import HealthDashboard from "./pages/HealthDashboard";
 import OwnerDashboard from "./pages/OwnerDashboard";
 import AdminDashboard from "./pages/AdminDashboard";
+import KeyManagement from "./pages/KeyManagement";
 import ReviewDemo from "./pages/ReviewDemo"; 
 import Feed from "./pages/Feed";
 import SavedDishes from "./pages/SavedDishes";
@@ -87,6 +88,14 @@ export default function App() {
         element={
           <ProtectedRoute allow={["admin"]}>
             <AdminDashboard />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/keys"
+        element={
+          <ProtectedRoute allow={["admin"]}>
+            <KeyManagement />
           </ProtectedRoute>
         }
       />

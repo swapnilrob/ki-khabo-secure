@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import secureFields from "../security/secureFields.js";
 
 const notificationSchema = new mongoose.Schema(
   {
@@ -24,13 +25,23 @@ const notificationSchema = new mongoose.Schema(
       ],
       default: "general",
     },
-    title: { type: String, required: true, trim: true, maxlength: 200 },
-    message: { type: String, required: true, trim: true, maxlength: 1000 },
     link: { type: String, default: "" },
     isRead: { type: Boolean, default: false },
   },
   { timestamps: true }
 );
+
+// Notifications name people and quote comments ("Rahim commented: …"), so the
+// text is encrypted for the person who receives it.
+notificationSchema.plugin(secureFields, {
+  model: "Notification",
+  owner: "user",
+  fields: {
+    title: { type: String, required: true, trim: true, maxlength: 200 },
+    message: { type: String, required: true, trim: true, maxlength: 1000 },
+  },
+  groups: { content: { algorithm: "rsa", fields: ["title", "message"] } },
+});
 
 notificationSchema.index({ user: 1, isRead: 1, createdAt: -1 });
 

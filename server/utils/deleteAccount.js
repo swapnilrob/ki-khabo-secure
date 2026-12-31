@@ -14,6 +14,7 @@ import ChatMessage from "../models/ChatMessage.js";
 import RewardHistory from "../models/RewardHistory.js";
 import Order from "../models/Order.js";
 import Image from "../models/Image.js";
+import { deleteUserKeys } from "../security/keyStore.js";
 
 // Permanently delete a food-seeker account and what belongs to it.
 //
@@ -23,6 +24,8 @@ import Image from "../models/Image.js";
 // Kept: completed orders and subscription payments (the restaurant's and the
 // platform's records). Orders still waiting on the restaurant are cancelled
 // so nobody prepares food for an account that no longer exists.
+// The encrypted notes on kept orders are erased, and so are the user's keys:
+// without them any forgotten copy (a backup, say) can never be decrypted.
 export const deleteUserAccount = async (userId) => {
   const [reviews, posts, lists] = await Promise.all([
     Review.find({ user: userId }).select("restaurant dish targetType").lean(),
@@ -73,5 +76,7 @@ export const deleteUserAccount = async (userId) => {
     ...[...dishes].map((id) => Review.syncDishRating(id)),
   ]);
 
+  await Order.updateMany({ user: userId }, { $unset: { secure: 1 } });
   await User.deleteOne({ _id: userId });
+  await deleteUserKeys(userId);
 };

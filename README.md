@@ -103,6 +103,35 @@ Ki Khabo is a comprehensive food discovery and ordering platform built for the D
 
 ---
 
+## Encryption (CSE447)
+
+| Part | Where |
+|---|---|
+| Modular arithmetic, Miller–Rabin, RSA-2048 with OAEP | `server/crypto/` (tests: `npm run test:crypto`) |
+| Per-user keys, wrapped with a master RSA key from `.env` | `server/security/keyStore.js`, `models/UserKey.js` |
+| Automatic encryption of model fields | `server/security/secureFields.js` |
+| Search by email / trade licence (HMAC blind index) | `server/security/blindIndex.js` |
+| Key rotation and the admin page | `server/security/rotation.js`, `/admin/keys` |
+
+**Encrypted with RSA:** user name, email, phone, location, diet, allergies, calorie goal and health profile; trade licence numbers; notification text; order requests and rejection reasons.
+
+**Adding another algorithm (ECC):** add an `ecc` entry with the same functions to `server/security/algorithms.js`, then use the plugin in a model:
+
+```js
+postSchema.plugin(secureFields, {
+  model: "Post",
+  owner: "user",
+  fields: { text: { type: String, trim: true, maxlength: 1000, default: "" } }, // moved out of the schema
+  groups: { text: { algorithm: "ecc", fields: ["text"] } },
+});
+```
+
+Keys, reading, saving and rotation then work without further changes. Add the model to `server/scripts/encryptExisting.js` so existing records are converted too.
+
+**Temporary files:** `crypto/random.js`, `crypto/sha256.js` and `crypto/hmac.js` still use Node's built-in versions. Replace them with our own before submission, keeping the function names.
+
+---
+
 ## Project Structure
 
 ```
@@ -199,9 +228,13 @@ STRIPE_WEBHOOK_SECRET=<your-stripe-webhook-secret>
 Seed the admin account and start the server:
 
 ```bash
+npm run keys:setup     # once: adds MASTER_RSA_KEY and INDEX_HMAC_KEY to server/.env
+npm run encrypt:data   # once, only if the database already has data
 npm run seed:admin
 npm run dev
 ```
+
+> Back up `server/.env` privately. If `MASTER_RSA_KEY` is lost, the encrypted data is lost too.
 
 The API will be available at `http://localhost:5000`.
 

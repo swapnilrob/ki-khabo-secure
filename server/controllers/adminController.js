@@ -210,7 +210,10 @@ export const getUsers = asyncHandler(async (req, res) => {
   const { role } = req.query;
   const filter = role ? { role } : {};
 
-  const users = await User.find(filter).sort({ createdAt: -1 });
+  // Only what the Users tab shows — an admin has no need for health profiles
+  const users = await User.find(filter)
+    .select("name email role isActive isPremium premiumExpiry createdAt")
+    .sort({ createdAt: -1 });
   res.json({ success: true, count: users.length, users });
 });
 

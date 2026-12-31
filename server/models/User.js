@@ -1,26 +1,61 @@
 import mongoose from "mongoose"; 
 import bcrypt from "bcryptjs";
 import { DIETARY_PREFERENCES, ALLERGENS } from "../constants/dietaryOptions.js";
+import secureFields from "../security/secureFields.js";
+import { deleteUserKeys } from "../security/keyStore.js";
+
+// Personal information: RSA-encrypted before it is stored (security/secureFields.js).
+// MongoDB only holds secure.name, secure.email, … and the email's blind index.
+const personalFields = {
+  name: {
+    type: String,
+    required: [true, "Name is required"],
+    trim: true,
+  },
+  email: {
+    type: String,
+    required: [true, "Email is required"],
+    lowercase: true,
+    trim: true,
+    match: [/^\S+@\S+\.\S+$/, "Please provide a valid email"],
+  },
+  phone: {
+    type: String,
+    required: [true, "Phone number is required"],
+    trim: true,
+  },
+  location: { type: String, default: "" },
+
+  // M1-3 (Mostahid) — dietary preference + allergy profile
+  dietaryPreferences: [{ type: String, enum: DIETARY_PREFERENCES }],
+  allergies: [{ type: String, enum: ALLERGENS }],
+
+  // M2-1 (Mostahid) — user-defined daily calorie target for the Health Dashboard
+  dailyCalorieGoal: { type: Number, default: 2000, min: 800, max: 8000 },
+
+  // M3-1 (Mostahid) — inputs for the AI Nutrition Assistant's BMR/TDEE
+  // calorie calculation. All optional; the assistant asks for whichever
+  // are missing before giving a personalized target.
+  healthProfile: {
+    heightCm: { type: Number, min: 100, max: 250 },
+    weightKg: { type: Number, min: 30, max: 300 },
+    age: { type: Number, min: 13, max: 100 },
+    sex: { type: String, enum: ["male", "female", null], default: null },
+    activityLevel: {
+      type: String,
+      enum: ["sedentary", "light", "moderate", "active", "very_active"],
+      default: "moderate",
+    },
+    goal: {
+      type: String,
+      enum: ["weight_loss", "maintenance", "muscle_gain"],
+      default: "maintenance",
+    },
+  },
+};
+
 const userSchema = new mongoose.Schema(
   {
-    name: {
-      type: String,
-      required: [true, "Name is required"],
-      trim: true,
-    },
-    email: {
-      type: String,
-      required: [true, "Email is required"],
-      unique: true,
-      lowercase: true,
-      trim: true,
-      match: [/^\S+@\S+\.\S+$/, "Please provide a valid email"],
-    },
-    phone: {
-      type: String,
-      required: [true, "Phone number is required"],
-      trim: true,
-    },
     password: {
       type: String,
       required: [true, "Password is required"],
@@ -32,35 +67,6 @@ const userSchema = new mongoose.Schema(
       enum: ["user", "owner", "admin"],
       default: "user",
     },
-    location: { type: String, default: "" },
-
-    // M1-3 (Mostahid) — dietary preference + allergy profile
-    dietaryPreferences: [{ type: String, enum: DIETARY_PREFERENCES }],
-    allergies: [{ type: String, enum: ALLERGENS }],
-
-    // M2-1 (Mostahid) — user-defined daily calorie target for the Health Dashboard
-    dailyCalorieGoal: { type: Number, default: 2000, min: 800, max: 8000 },
-
-    // M3-1 (Mostahid) — inputs for the AI Nutrition Assistant's BMR/TDEE
-    // calorie calculation. All optional; the assistant asks for whichever
-    // are missing before giving a personalized target.
-    healthProfile: {
-      heightCm: { type: Number, min: 100, max: 250 },
-      weightKg: { type: Number, min: 30, max: 300 },
-      age: { type: Number, min: 13, max: 100 },
-      sex: { type: String, enum: ["male", "female", null], default: null },
-      activityLevel: {
-        type: String,
-        enum: ["sedentary", "light", "moderate", "active", "very_active"],
-        default: "moderate",
-      },
-      goal: {
-        type: String,
-        enum: ["weight_loss", "maintenance", "muscle_gain"],
-        default: "maintenance",
-      },
-    },
-
     // Shakib (M3-6, M3-7) fills these later
     isPremium: { type: Boolean, default: false },
     premiumExpiry: { type: Date, default: null },
@@ -83,6 +89,27 @@ const userSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );  
+
+userSchema.plugin(secureFields, {
+  model: "User",
+  owner: "_id",
+  fields: personalFields,
+  groups: {
+    name: { algorithm: "rsa", fields: ["name"] },
+    email: { algorithm: "rsa", fields: ["email"] },
+    phone: { algorithm: "rsa", fields: ["phone"] },
+    location: { algorithm: "rsa", fields: ["location"] },
+    // Encrypted together, so not even "has allergies" can be seen
+    health: { algorithm: "rsa", fields: ["dietaryPreferences", "allergies", "dailyCalorieGoal", "healthProfile"] },
+  },
+  blindIndexes: { email: "emailIndex" },
+});
+
+// A sign-up that fails after its keys were made shouldn't leave them behind
+userSchema.post("save", function (err, doc, next) {
+  if (!doc?.isNew) return next(err);
+  deleteUserKeys(doc._id).catch(() => {}).finally(() => next(err));
+});
 
 userSchema.pre("save", async function () {
   if (!this.isModified("password")) return;

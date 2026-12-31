@@ -1,0 +1,29 @@
+/* Admin — key management (CSE447) */
+.kk-keys__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--kk-space-3);
+  margin-bottom: var(--kk-space-4);
+}
+
+.kk-keys__bar .kk-section-title {
+  margin-bottom: 0;
+}
+
+.kk-keys__version {
+  display: flex;
+  align-items: center;
+  gap: var(--kk-space-2);
+  white-space: nowrap;
+}
+
+.kk-keys__error {
+  background: var(--kk-red-light);
+  color: var(--kk-red);
+  font-size: 13px;
+  padding: var(--kk-space-3) var(--kk-space-4);
+  border-radius: var(--kk-radius-sm);
+  margin-bottom: var(--kk-space-5);
+}

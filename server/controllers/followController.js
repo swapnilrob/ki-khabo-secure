@@ -2,7 +2,7 @@ import asyncHandler from "express-async-handler";
 import Follow from "../models/Follow.js";
 import User from "../models/User.js";
 import notify from "../utils/notify.js";
-import { assertValidId, escapeRegex } from "../utils/validate.js";
+import { assertValidId } from "../utils/validate.js";
 
 // Shape a user for public lists — never leak email/phone list-wide
 const publicUser = (u) => ({
@@ -141,14 +141,19 @@ export const searchUsers = asyncHandler(async (req, res) => {
     return res.json({ success: true, users: [] });
   }
 
-  const users = await User.find({
-    name: new RegExp(escapeRegex(q.slice(0, 50)), "i"),
+  // Names are encrypted, so MongoDB can't search them: decrypt them here and
+  // compare. Decrypted names are cached, so only the first search is slow.
+  const everyone = await User.find({
     role: "user",
     isActive: true,
     _id: { $ne: req.user._id }, // exclude yourself
   })
+    .select("name")
+    .lean();
+  const wanted = q.slice(0, 50).toLowerCase();
+  const matches = everyone.filter((u) => (u.name || "").toLowerCase().includes(wanted)).slice(0, 10);
+  const users = await User.find({ _id: { $in: matches.map((u) => u._id) } })
     .select("name location avatarUrl")
-    .limit(10)
     .lean();
 
   // Follow state in one query instead of one /status call per result
