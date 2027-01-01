@@ -124,3 +124,13 @@ export const passwordResetEmail = (userName, link, minutes) => ({
     <p style="color: #666; font-size: 13px;">The link works once and expires in ${minutes} minutes. If you didn't ask for this, ignore this email — your password stays the same.</p>
   `),
 });
+
+export const loginCodeEmail = (userName, code, minutes) => ({
+  subject: "Your Ki Khabo login code",
+  html: wrapper(`
+    <h2 style="color: #1A1A1A;">Hi ${escapeHtml(userName)},</h2>
+    <p>Enter this code to finish logging in:</p>
+    <p style="text-align: center; margin: 28px 0; font-size: 32px; font-weight: 700; letter-spacing: 8px; color: #E8913A;">${code}</p>
+    <p style="color: #666; font-size: 13px;">It works once and expires in ${minutes} minutes. Never share it: nobody from Ki Khabo will ask for it. If you weren't logging in, someone knows your password, so change it now.</p>
+  `),
+});

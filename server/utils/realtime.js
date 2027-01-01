@@ -1,13 +1,14 @@
 import { Server } from "socket.io";
-import jwt from "jsonwebtoken";
 import User from "../models/User.js";
 import Restaurant from "../models/Restaurant.js";
+import { authenticate, onSessionsEnded } from "../security/sessions.js";
+import { clientOrigins, isAllowedOrigin } from "./origins.js";
 
 // Live updates over Socket.io (orders + notifications).
 //
-// Every socket logs in with the same JWT the REST API uses
-// (handshake `auth.token`) and joins:
+// Every socket logs in with the same cookie the REST API uses and joins:
 //   user:<userId>              — always
+//   session:<sessionId>        — always, so ending a session closes it
 //   restaurant:<restaurantId>  — owners, for their own restaurant
 // Controllers call emitToUser / emitToRestaurant after a change is saved.
 // Both are no-ops until initRealtime() has run, so scripts and seeds that
@@ -15,28 +16,22 @@ import Restaurant from "../models/Restaurant.js";
 
 let io = null;
 
-const allowedOrigins = () =>
-  String(process.env.CLIENT_URL || "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
-
 export const initRealtime = (httpServer) => {
-  const origins = allowedOrigins();
   io = new Server(httpServer, {
-    cors: { origin: origins.length ? origins : true, credentials: true },
+    cors: { origin: clientOrigins(), credentials: true },
+    // CORS doesn't cover WebSockets, so check the website here as well
+    allowRequest: (req, callback) => callback(null, isAllowedOrigin(req.headers.origin)),
   });
+  onSessionsEnded((ids) => io.in(ids.map((id) => `session:${id}`)).disconnectSockets(true));
 
   io.use(async (socket, next) => {
     try {
-      const token = socket.handshake.auth?.token;
-      if (!token) return next(new Error("Not authorized"));
-      const decoded = jwt.verify(token, process.env.JWT_SECRET);
-      const user = await User.findById(decoded.id).select("role isActive +passwordChangedAt");
-      if (!user || !user.isActive || user.tokenIssuedBeforePasswordChange(decoded.iat)) {
-        return next(new Error("Not authorized"));
-      }
+      const session = await authenticate(socket.handshake.headers);
+      const user = session && (await User.findById(session.user).select("role isActive"));
+      if (!user || !user.isActive) return next(new Error("Not authorized"));
       socket.data.userId = String(user._id);
+      socket.data.sessionId = String(session._id);
+      socket.data.expiresAt = session.expiresAt.getTime();
       socket.data.role = user.role;
       if (user.role === "owner") {
         const restaurant = await Restaurant.findOne({ owner: user._id }).select("_id");
@@ -49,7 +44,9 @@ export const initRealtime = (httpServer) => {
   });
 
   io.on("connection", (socket) => {
-    socket.join(`user:${socket.data.userId}`);
+    socket.join([`user:${socket.data.userId}`, `session:${socket.data.sessionId}`]);
+    const expiry = setTimeout(() => socket.disconnect(true), Math.max(0, socket.data.expiresAt - Date.now()));
+    socket.on("disconnect", () => clearTimeout(expiry));
     if (socket.data.restaurantId) socket.join(`restaurant:${socket.data.restaurantId}`);
   });
 
