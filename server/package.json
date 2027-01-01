@@ -8,7 +8,7 @@
     "dev": "nodemon server.js",
     "keys:setup": "node scripts/setupKeys.js",
     "encrypt:data": "node scripts/encryptExisting.js",
-    "test:crypto": "node --test crypto/tests/bigintMath.test.js crypto/tests/primes.test.js crypto/tests/rsa.test.js",
+    "test:crypto": "node --test crypto/tests/bigintMath.test.js crypto/tests/primes.test.js crypto/tests/rsa.test.js crypto/tests/hashing.test.js crypto/tests/jwt.test.js",
     "seed:admin": "node seed/createAdmin.js",
     "sync:ratings": "node seed/syncRatings.js",
     "seed:restaurants": "node seed/seedDhakaRestaurants.js"
