@@ -113,6 +113,9 @@ export const apiError = (err, fallback) => err?.response?.data?.message || fallb
 export const createPost = (payload) =>
   api.post("/posts", payload).then((r) => r.data);
 
+export const updatePost = (id, text) =>
+  api.put(`/posts/${id}`, { text }).then((r) => r.data);
+
 export const deletePost = (id) =>
   api.delete(`/posts/${id}`).then((r) => r.data);
 

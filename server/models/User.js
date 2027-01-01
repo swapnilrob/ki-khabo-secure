@@ -4,7 +4,8 @@ import { DIETARY_PREFERENCES, ALLERGENS } from "../constants/dietaryOptions.js";
 import secureFields from "../security/secureFields.js";
 import { deleteUserKeys } from "../security/keyStore.js";
 
-// Personal information: RSA-encrypted before it is stored (security/secureFields.js).
+// Personal information: encrypted before it is stored (security/secureFields.js),
+// the bio with ECC and everything else with RSA.
 // MongoDB only holds secure.name, secure.email, … and the email's blind index.
 const personalFields = {
   name: {
@@ -25,6 +26,7 @@ const personalFields = {
     trim: true,
   },
   location: { type: String, default: "" },
+  bio: { type: String, default: "", trim: true, maxlength: [300, "Your bio can be at most 300 characters"] },
 
   // M1-3 (Mostahid) — dietary preference + allergy profile
   dietaryPreferences: [{ type: String, enum: DIETARY_PREFERENCES }],
@@ -99,6 +101,7 @@ userSchema.plugin(secureFields, {
     email: { algorithm: "rsa", fields: ["email"] },
     phone: { algorithm: "rsa", fields: ["phone"] },
     location: { algorithm: "rsa", fields: ["location"] },
+    bio: { algorithm: "ecc", fields: ["bio"] },
     // Encrypted together, so not even "has allergies" can be seen
     health: { algorithm: "rsa", fields: ["dietaryPreferences", "allergies", "dailyCalorieGoal", "healthProfile"] },
   },

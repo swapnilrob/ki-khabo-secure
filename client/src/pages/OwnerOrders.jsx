@@ -4,6 +4,7 @@ import AppLayout from "../components/AppLayout";
 import { Badge } from "../components/ui";
 import { useSocketEvent, useSocketConnected } from "../realtime/socket";
 import LiveBadge from "../components/LiveBadge";
+import OrderChat from "../components/OrderChat";
 import "../styles/orders.css";
 
 const STATUS_VARIANT = { pending: "neutral", approved: "success", rejected: "danger", rescheduled: "info", completed: "success", cancelled: "neutral" };
@@ -188,6 +189,8 @@ export default function OwnerOrders() {
                 </>
               )}
             </div>
+
+            <OrderChat orderId={o._id} otherName={o.user?.name || "the customer"} />
           </div>
         ))
       )}

@@ -14,13 +14,15 @@ import ChatMessage from "../models/ChatMessage.js";
 import RewardHistory from "../models/RewardHistory.js";
 import Order from "../models/Order.js";
 import Image from "../models/Image.js";
+import OrderMessage from "../models/OrderMessage.js";
+import { eraseSecure } from "../security/secureFields.js";
 import { deleteUserKeys } from "../security/keyStore.js";
 
 // Permanently delete a food-seeker account and what belongs to it.
 //
 // Removed: reviews (ratings re-synced), posts, food lists, likes, comments,
-// follows, saved dishes, meal plans/logs, AI chat, notifications, reward
-// history and every uploaded picture.
+// follows, saved dishes, meal plans/logs, AI chat, order chats,
+// notifications, reward history and every uploaded picture.
 // Kept: completed orders and subscription payments (the restaurant's and the
 // platform's records). Orders still waiting on the restaurant are cancelled
 // so nobody prepares food for an account that no longer exists.
@@ -76,7 +78,9 @@ export const deleteUserAccount = async (userId) => {
     ...[...dishes].map((id) => Review.syncDishRating(id)),
   ]);
 
-  await Order.updateMany({ user: userId }, { $unset: { secure: 1 } });
+  // Both sides of the chat about this customer's orders
+  await OrderMessage.deleteMany({ order: { $in: await Order.distinct("_id", { user: userId }) } });
+  await eraseSecure(Order, { user: userId });
   await User.deleteOne({ _id: userId });
   await deleteUserKeys(userId);
 };

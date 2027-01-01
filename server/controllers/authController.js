@@ -31,6 +31,7 @@ const publicUser = (user) => ({
   phone: user.phone,
   role: user.role,
   location: user.location,
+  bio: user.bio,
   isPremium: isPremiumActive(user), // an expired subscription isn't Premium
   premiumExpiry: user.premiumExpiry,
   rewardPoints: user.rewardPoints,
@@ -212,6 +213,7 @@ export const updateMe = asyncHandler(async (req, res) => {
   }
   if (isText(phone)) user.phone = phone.trim();
   if (location !== undefined) user.location = typeof location === "string" ? location.trim() : "";
+  if (typeof req.body.bio === "string") user.bio = req.body.bio.trim();
 
   // Changing the password needs the current one, so a stolen/left-open
   // session can't lock the real owner out

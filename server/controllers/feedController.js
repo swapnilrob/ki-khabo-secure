@@ -113,7 +113,7 @@ export const getFeed = asyncHandler(async (req, res) => {
       rating: r.rating,
       comment: r.comment,
       photos: r.photos || [],
-      ownerResponse: r.ownerResponse?.text || null,
+      ownerResponse: r.ownerReply || null,
       ...(reviewEng.get(String(r._id)) || EMPTY_ENGAGEMENT),
       createdAt: r.createdAt,
     }));

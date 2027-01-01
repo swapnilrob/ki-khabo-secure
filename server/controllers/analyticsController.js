@@ -226,10 +226,11 @@ export const getReviewSummary = asyncHandler(async (req, res) => {
   const restaurant = await getOwnedRestaurant(req.user._id, res);
   const range = parseRange(req, res);
 
-  const reviews = await Review.find({ restaurant: restaurant._id, ...range.match });
+  // Only numbers are needed here, so no review text is decrypted
+  const reviews = await Review.find({ restaurant: restaurant._id, ...range.match }).select("rating targetType ownerResponse");
 
   const total = reviews.length;
-  const withResponse = reviews.filter((r) => r.ownerResponse?.text).length;
+  const withResponse = reviews.filter((r) => r.ownerResponse?.respondedAt).length;
 
   const starDist = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
   reviews.forEach((r) => {

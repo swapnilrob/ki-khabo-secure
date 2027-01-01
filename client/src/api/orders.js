@@ -29,3 +29,10 @@ export const rescheduleOrder = (id, newDate, newTime) =>
 
 export const completeOrder = (id) =>
   api.patch(`/orders/${id}/complete`).then((r) => r.data);
+
+// Chat between the customer and the restaurant about one order
+export const getOrderMessages = (id) =>
+  api.get(`/orders/${id}/messages`).then((r) => r.data);
+
+export const sendOrderMessage = (id, text) =>
+  api.post(`/orders/${id}/messages`, { text }).then((r) => r.data);

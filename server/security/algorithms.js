@@ -1,8 +1,9 @@
 import * as rsa from "../crypto/rsa.js";
+import * as ecc from "../crypto/ecc.js";
 
 // Every asymmetric algorithm the app can encrypt with. The key store, the
-// field encryption and key rotation only use these functions, so adding ECC
-// means adding one entry here and naming "ecc" in a model's settings.
+// field encryption and key rotation only use these functions. A model chooses
+// the algorithm of each group of fields by name: "rsa" or "ecc".
 //
 //   generatePrivateKey()                      → private key as bytes
 //   importPrivateKey(bytes)                   → key object for decrypt()
@@ -16,6 +17,13 @@ export const algorithms = {
     publicKeyOf: (key) => rsa.exportPublicKey(key.publicKey),
     encrypt: (bytes, publicKey, label) => rsa.encrypt(bytes, rsa.importPublicKey(publicKey), label),
     decrypt: rsa.decrypt,
+  },
+  ecc: {
+    generatePrivateKey: () => ecc.exportPrivateKey(ecc.generateKeyPair()),
+    importPrivateKey: ecc.importPrivateKey,
+    publicKeyOf: (key) => ecc.exportPublicKey(key.publicKey),
+    encrypt: (bytes, publicKey, label) => ecc.encrypt(bytes, ecc.importPublicKey(publicKey), label),
+    decrypt: ecc.decrypt,
   },
 };
 

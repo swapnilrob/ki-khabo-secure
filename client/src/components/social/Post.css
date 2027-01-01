@@ -23,8 +23,25 @@
   object-fit: cover;
 }
 
-.kk-post__delete {
+.kk-post__actions {
+  display: flex;
+  gap: var(--kk-space-2);
   margin-top: var(--kk-space-2);
+}
+
+.kk-post__editor {
+  margin-bottom: var(--kk-space-3);
+}
+
+.kk-post__editor .kk-composer__text {
+  width: 100%;
+}
+
+.kk-post__edited {
+  margin-bottom: var(--kk-space-2);
+  font-family: var(--kk-font-mono);
+  font-size: 11px;
+  color: var(--kk-text-muted);
 }
 
 /* ── Composer ── */

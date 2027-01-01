@@ -19,6 +19,7 @@ const toArray = (val) =>
 // Fields the public should never see, even on an approved restaurant.
 const PROJECT_PUBLIC = {
   secure: 0, // encrypted fields and their search index
+  secureTag: 0,
   tradeLicenseIndex: 0,
   rejectionReason: 0,
   reviewedBy: 0,

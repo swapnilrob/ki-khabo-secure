@@ -108,14 +108,22 @@ Ki Khabo is a comprehensive food discovery and ordering platform built for the D
 | Part | Where |
 |---|---|
 | Modular arithmetic, Miller–Rabin, RSA-2048 with OAEP | `server/crypto/` (tests: `npm run test:crypto`) |
+| secp256k1 point arithmetic and EC-ElGamal | `server/crypto/ecc.js` (tests: `npm run test:ecc`) |
 | Per-user keys, wrapped with a master RSA key from `.env` | `server/security/keyStore.js`, `models/UserKey.js` |
 | Automatic encryption of model fields | `server/security/secureFields.js` |
 | Search by email / trade licence (HMAC blind index) | `server/security/blindIndex.js` |
 | Key rotation and the admin page | `server/security/rotation.js`, `/admin/keys` |
+| HMAC integrity tags, checked on every read | `server/security/integrity.js` |
+| Security log: changed records, unreadable data, rotations | `server/security/securityLog.js`, `/admin/security` |
+| Order chat between customer and restaurant | `controllers/orderMessageController.js`, `components/OrderChat.jsx` |
 
 **Encrypted with RSA:** user name, email, phone, location, diet, allergies, calorie goal and health profile; trade licence numbers; notification text; order requests and rejection reasons.
 
-**Adding another algorithm (ECC):** add an `ecc` entry with the same functions to `server/security/algorithms.js`, then use the plugin in a model:
+**Encrypted with ECC:** post and comment text, review text and the restaurant's reply, AI assistant chat, order chat messages, profile bio.
+
+**Integrity tags:** every record with encrypted fields has `secureTag` = HMAC-SHA256 over model name, record id and all of `secure`. If someone changes, removes or copies encrypted values in the database, the app shows `[unreadable]` instead of the fake value and adds an entry to the security log. Putting back a complete older version of the same record is not detected.
+
+**Encrypting another model:** use the plugin in the model:
 
 ```js
 postSchema.plugin(secureFields, {
@@ -126,7 +134,7 @@ postSchema.plugin(secureFields, {
 });
 ```
 
-Keys, reading, saving and rotation then work without further changes. Add the model to `server/scripts/encryptExisting.js` so existing records are converted too.
+Keys, tags, reading, saving and rotation then work without further changes. Add the model to `server/scripts/encryptExisting.js` so existing records are converted too.
 
 **Temporary files:** `crypto/random.js`, `crypto/sha256.js` and `crypto/hmac.js` still use Node's built-in versions. Replace them with our own before submission, keeping the function names.
 
@@ -228,7 +236,7 @@ STRIPE_WEBHOOK_SECRET=<your-stripe-webhook-secret>
 Seed the admin account and start the server:
 
 ```bash
-npm run keys:setup     # once: adds MASTER_RSA_KEY and INDEX_HMAC_KEY to server/.env
+npm run keys:setup     # once: adds MASTER_RSA_KEY, INDEX_HMAC_KEY and TAG_HMAC_KEY to server/.env
 npm run encrypt:data   # once, only if the database already has data
 npm run seed:admin
 npm run dev

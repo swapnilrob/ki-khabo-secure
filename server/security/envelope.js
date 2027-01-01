@@ -1,10 +1,11 @@
 import { getAlgorithm } from "./algorithms.js";
 import { getDecryptionKeys } from "./keyStore.js";
 import { LruCache } from "./lru.js";
+import { logDamaged } from "./securityLog.js";
 
 // How an encrypted value looks in the database:
 //
-//   rsa.<key id>.<ciphertext in base64>
+//   <rsa or ecc>.<key id>.<ciphertext in base64>
 //
 // It names the key it was encrypted with, so old and new key versions can
 // exist side by side while a rotation is running.
@@ -12,7 +13,7 @@ import { LruCache } from "./lru.js";
 const utf8 = new TextEncoder();
 const text = new TextDecoder("utf-8", { fatal: true });
 
-// Recently decrypted values, in memory only. One RSA decryption takes several
+// Recently decrypted values, in memory only. One decryption takes several
 // milliseconds and the same names are shown again and again.
 const decrypted = new LruCache(5000);
 
@@ -52,7 +53,8 @@ export const openAll = async (items) => {
       decrypted.set(cacheKey(item), plaintext);
       results[i] = { ok: true, plaintext };
     } catch {
-      console.error(`[SECURE DATA] could not decrypt ${item.label} — changed or damaged`);
+      const [model, id, group] = item.label.split("|");
+      logDamaged("unreadable", model, id, group);
       results[i] = { ok: false };
     }
   }
