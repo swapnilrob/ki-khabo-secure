@@ -1,28 +1,47 @@
 import axios from "axios";
+import { setSignedIn } from "./session";
 
-const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || "http://localhost:5000/api",
-});
+const baseURL = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
 
-// Attach the token to every request automatically
-api.interceptors.request.use((config) => {
-  const token = localStorage.getItem("kk_token");
-  if (token) config.headers.Authorization = `Bearer ${token}`;
-  return config;
-});
+// withCredentials: send the login cookies along with every request
+const api = axios.create({ baseURL, withCredentials: true });
 
-// If a token expires mid-session, send the user back to login
+// The access token works for 15 minutes; this gets the next one. Requests
+// that fail at the same moment share a single refresh.
+let refreshing = null;
+export const refreshSession = () => {
+  refreshing ??= axios
+    .post(`${baseURL}/auth/refresh`, {}, { withCredentials: true })
+    .finally(() => { refreshing = null; });
+  return refreshing;
+};
+
 api.interceptors.response.use(
   (res) => res,
-  (err) => {
-    if (err.response?.status === 401) {
-      localStorage.removeItem("kk_token");
-      if (window.location.pathname !== "/login") {
-        window.location.href = "/login";
+  async (err) => {
+    const { config, response } = err;
+    // A 401 from the login form only means "wrong password"
+    if (response?.status !== 401 || config.url === "/auth/login") throw err;
+
+    if (!config.retried) {
+      try {
+        await refreshSession();
+      } catch (refreshError) {
+        // Offline is not the same as logged out
+        if (refreshError.response?.status !== 401) throw err;
+        return endSession(err);
       }
+      return api({ ...config, retried: true });
     }
-    return Promise.reject(err);
+    return endSession(err);
   }
 );
+
+// Logged out elsewhere or expired: back to the login page
+const endSession = (err) => {
+  setSignedIn(false);
+  if (window.location.pathname !== "/login") window.location.href = "/login";
+  throw err;
+};
 
 export default api;

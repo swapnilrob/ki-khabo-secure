@@ -4,7 +4,7 @@ import AppLayout from "../components/AppLayout";
 import { Card } from "../components/ui";
 import { updateProfile } from "../api/auth";
 import { DIETARY_PREFERENCES, ALLERGENS } from "../constants/dietaryOptions";
-import { ProfilePhotoCard, ChangePasswordCard, DeleteAccountCard } from "../components/AccountSections";
+import { ProfilePhotoCard, ChangePasswordCard, SessionsCard, DeleteAccountCard } from "../components/AccountSections";
 
 export default function ProfilePreferences() {
   const { user, updateUser } = useAuth();
@@ -140,6 +140,7 @@ export default function ProfilePreferences() {
 
       <h2 className="kk-section-title kk-pp__account-title">Account &amp; security</h2>
       <ChangePasswordCard />
+      <SessionsCard />
       <DeleteAccountCard />
     </AppLayout>
   );

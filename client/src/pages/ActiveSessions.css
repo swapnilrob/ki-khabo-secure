@@ -1,0 +1,53 @@
+/* Account — devices that are logged in */
+.kk-sessions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.kk-sessions__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--kk-space-3);
+  padding: var(--kk-space-4) 0;
+  border-bottom: 1px solid var(--kk-border-light);
+}
+
+.kk-sessions__item:first-child {
+  padding-top: 0;
+}
+
+.kk-sessions__item:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.kk-sessions__device {
+  display: flex;
+  align-items: center;
+  gap: var(--kk-space-2);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.kk-sessions__meta {
+  margin-top: var(--kk-space-1);
+  font-family: var(--kk-font-mono);
+  font-size: 12px;
+  color: var(--kk-text-muted);
+}
+
+.kk-sessions__all {
+  margin-top: var(--kk-space-5);
+}
+
+.kk-sessions__ok {
+  background: var(--kk-green-light);
+  color: var(--kk-green);
+  border-radius: var(--kk-radius-sm);
+  padding: var(--kk-space-3) var(--kk-space-4);
+  margin-bottom: var(--kk-space-4);
+  font-size: 13px;
+}
