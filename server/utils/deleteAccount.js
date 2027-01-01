@@ -17,6 +17,8 @@ import Image from "../models/Image.js";
 import OrderMessage from "../models/OrderMessage.js";
 import { eraseSecure } from "../security/secureFields.js";
 import { deleteUserKeys } from "../security/keyStore.js";
+import { endUserSessions } from "../security/sessions.js";
+import { deleteLoginCodes } from "../security/loginCodes.js";
 
 // Permanently delete a food-seeker account and what belongs to it.
 //
@@ -82,5 +84,5 @@ export const deleteUserAccount = async (userId) => {
   await OrderMessage.deleteMany({ order: { $in: await Order.distinct("_id", { user: userId }) } });
   await eraseSecure(Order, { user: userId });
   await User.deleteOne({ _id: userId });
-  await deleteUserKeys(userId);
+  await Promise.all([deleteUserKeys(userId), endUserSessions(userId), deleteLoginCodes(userId)]);
 };

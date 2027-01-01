@@ -5,6 +5,8 @@ import OwnerReviews from "./pages/OwnerReviews";
 
 import Home from "./pages/Home";
 import Login from "./pages/Login";
+import VerifyCode from "./pages/VerifyCode";
+import ActiveSessions from "./pages/ActiveSessions";
 import ForgotPassword from "./pages/ForgotPassword";
 import ResetPassword from "./pages/ResetPassword";
 import AccountSettings from "./pages/AccountSettings";
@@ -54,6 +56,7 @@ export default function App() {
     <Routes>
       <Route path="/" element={<Home />} />
       <Route path="/login" element={<Login />} />
+      <Route path="/verify-code" element={<VerifyCode />} />
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/reset-password/:token" element={<ResetPassword />} />
       <Route
@@ -61,6 +64,14 @@ export default function App() {
         element={
           <ProtectedRoute allow={["user", "owner", "admin"]}>
             <AccountSettings />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/account/sessions"
+        element={
+          <ProtectedRoute allow={["user", "owner", "admin"]}>
+            <ActiveSessions />
           </ProtectedRoute>
         }
       />

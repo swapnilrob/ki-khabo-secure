@@ -1,4 +1,4 @@
-import { hmacSha256 } from "../crypto/hmac.js";
+import { equalBytes, hmacSha256 } from "../crypto/hmac.js";
 import { getTagKey } from "./secrets.js";
 
 // Integrity tags. Encryption hides a value but doesn't prove who wrote it:
@@ -22,13 +22,9 @@ const message = (model, id, secure) => {
 export const makeTag = (model, id, secure) =>
   Buffer.from(hmacSha256(getTagKey(), message(model, id, secure))).toString("hex");
 
-// Compares every character, so the time taken doesn't show how many were right
 export const isTagValid = (model, id, secure, tag) => {
-  const expected = makeTag(model, id, secure);
-  const actual = String(tag ?? "");
-  let different = actual.length ^ expected.length;
-  for (let i = 0; i < expected.length; i++) different |= expected.charCodeAt(i) ^ (actual.charCodeAt(i) || 0);
-  return different === 0;
+  const utf8 = new TextEncoder();
+  return equalBytes(utf8.encode(makeTag(model, id, secure)), utf8.encode(String(tag ?? "")));
 };
 
 export class IntegrityError extends Error {

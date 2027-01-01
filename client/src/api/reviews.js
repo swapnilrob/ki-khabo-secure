@@ -1,6 +1,6 @@
 import api from "./axios";
 
-// The axios instance already attaches the token + base URL,
+// The axios instance already sends the login cookie + base URL,
 // so these are just thin, readable wrappers around your endpoints.
 
 // ── Reads (public) ──

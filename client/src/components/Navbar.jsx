@@ -11,9 +11,13 @@ export default function Navbar() {
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
 
-  const handleLogout = () => {
-    logout();
-    navigate("/login");
+  const handleLogout = async () => {
+    try {
+      await logout();
+      navigate("/login");
+    } catch {
+      window.alert("Couldn't reach the server, so you are still logged in. Please try again.");
+    }
   };
 
   const dashPath =

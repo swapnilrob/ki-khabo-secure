@@ -5,6 +5,8 @@ import cors from "cors";
 
 import connectDB from "./config/db.js";
 import { notFound, errorHandler } from "./middleware/errorMiddleware.js";
+import { originCheck } from "./middleware/originCheck.js";
+import { clientOrigins } from "./utils/origins.js";
 
 import authRoutes from "./routes/authRoutes.js";
 import adminRoutes from "./routes/adminRoutes.js";
@@ -36,7 +38,8 @@ import keyRoutes from "./routes/keyRoutes.js";
 import securityLogRoutes from "./routes/securityLogRoutes.js";
 import { checkMasterKey } from "./security/keyStore.js";
 import { checkTags } from "./security/secureFields.js";
-import { getIndexKey, getTagKey } from "./security/secrets.js";
+import { getAuthKey, getIndexKey, getTagKey } from "./security/secrets.js";
+import { HASH_FORMAT } from "./security/passwords.js";
 import User from "./models/User.js";
 import { startReminderScheduler } from "./utils/mealPlanReminders.js";
 import { initRealtime } from "./utils/realtime.js";
@@ -47,12 +50,21 @@ connectDB()
   .then(async () => {
     getIndexKey();
     getTagKey();
+    getAuthKey("startup check");
+    if (process.env.JWT_SECRET.length < 32) console.warn("⚠️  JWT_SECRET is short. Use at least 32 random characters.");
     await checkMasterKey();
     // Accounts saved before encryption was added can't log in until converted
     if (await User.collection.findOne({ email: { $exists: true } }, { projection: { _id: 1 } })) {
       throw new Error('This database still has unencrypted accounts. Run "npm run encrypt:data" once, then start again.');
     }
     await checkTags();
+    const oldPasswords = await User.collection.countDocuments({ password: { $not: HASH_FORMAT } });
+    if (oldPasswords) {
+      console.warn(
+        `⚠️  ${oldPasswords} account(s) still have a bcrypt password and can't log in. ` +
+          'Run "npm run seed:admin" and "npm run seed:restaurants"; other accounts use "Forgot password?".'
+      );
+    }
   })
   .catch((err) => {
     console.error(`❌ ${err.message}`);
@@ -61,7 +73,8 @@ connectDB()
 
 const app = express();
 
-app.use(cors({ origin: process.env.CLIENT_URL, credentials: true }));
+app.use(cors({ origin: clientOrigins(), credentials: true }));
+app.use(originCheck);
 app.use(express.json({ limit: "8mb" }));
 app.use(express.urlencoded({ extended: true, limit: "8mb" }));
 // Express 5 leaves req.body undefined when a request has no JSON body

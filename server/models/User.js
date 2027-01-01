@@ -1,8 +1,10 @@
 import mongoose from "mongoose"; 
-import bcrypt from "bcryptjs";
 import { DIETARY_PREFERENCES, ALLERGENS } from "../constants/dietaryOptions.js";
 import secureFields from "../security/secureFields.js";
 import { deleteUserKeys } from "../security/keyStore.js";
+import { hashPassword, verifyPassword } from "../security/passwords.js";
+import { endUserSessions } from "../security/sessions.js";
+import { deleteLoginCodes } from "../security/loginCodes.js";
 
 // Personal information: encrypted before it is stored (security/secureFields.js),
 // the bio with ECC and everything else with RSA.
@@ -86,8 +88,6 @@ const userSchema = new mongoose.Schema(
     // so a leaked database can't be used to reset anyone's password.
     passwordResetTokenHash: { type: String, select: false },
     passwordResetExpires: { type: Date, select: false },
-    // Tokens issued before this moment stop working (password changed/reset)
-    passwordChangedAt: { type: Date, select: false },
   },
   { timestamps: true }
 );  
@@ -116,20 +116,20 @@ userSchema.post("save", function (err, doc, next) {
 
 userSchema.pre("save", async function () {
   if (!this.isModified("password")) return;
-  const salt = await bcrypt.genSalt(10);
-  this.password = await bcrypt.hash(this.password, salt);
-  // Log out every other session — except on sign-up. One second back so a
-  // token issued right after this save (same second) still counts as newer.
-  if (!this.isNew) this.passwordChangedAt = new Date(Date.now() - 1000);
+  this.password = await hashPassword(this.password);
+  this.$locals.passwordChanged = !this.isNew;
 });
 
-// Was this JWT (iat in seconds) issued before the last password change?
-userSchema.methods.tokenIssuedBeforePasswordChange = function (iat) {
-  return !!this.passwordChangedAt && iat * 1000 < this.passwordChangedAt.getTime();
-};
+// A new password logs out every device, and cancels logins that are waiting
+// for a code. Set $locals.keepSession to the one session that may stay.
+userSchema.post("save", async function () {
+  if (!this.$locals.passwordChanged) return;
+  this.$locals.passwordChanged = false;
+  await Promise.all([endUserSessions(this._id, this.$locals.keepSession), deleteLoginCodes(this._id)]);
+});
 
 userSchema.methods.matchPassword = function (enteredPassword) {
-  return bcrypt.compare(enteredPassword, this.password);
+  return verifyPassword(enteredPassword, this.password);
 };
 
 export default mongoose.model("User", userSchema);

@@ -19,8 +19,8 @@ export default function RegisterUser() {
     setError("");
     setBusy(true);
     try {
-      await registerUser(form);
-      navigate("/dashboard");
+      const challenge = await registerUser(form);
+      navigate("/verify-code", { state: challenge });
     } catch (err) {
       setError(err.response?.data?.message || "Registration failed");
     } finally {

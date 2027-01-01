@@ -1,8 +1,7 @@
-import crypto from "crypto";
 import asyncHandler from "express-async-handler";
 import User from "../models/User.js";
 import Restaurant from "../models/Restaurant.js";
-import { generateToken } from "../utils/generateToken.js";
+import Session from "../models/Session.js";
 import { DIETARY_PREFERENCES, ALLERGENS } from "../constants/dietaryOptions.js";
 import notify from "../utils/notify.js";
 import { applicationReceivedEmail, passwordResetEmail } from "../utils/emailTemplates.js";
@@ -11,12 +10,17 @@ import sendEmail from "../utils/sendEmail.js";
 import { checkImageUrl, replaceImage } from "../utils/images.js";
 import { deleteUserAccount } from "../utils/deleteAccount.js";
 import { deleteUserKeys } from "../security/keyStore.js";
+import { randomBytes } from "../crypto/random.js";
+import { sha256 } from "../crypto/sha256.js";
+import { verifyPassword } from "../security/passwords.js";
+import { checkLoginCode, resendLoginCode, sendLoginCode } from "../security/loginCodes.js";
+import { clearSessionCookies, endSessions, endUserSessions, findSessionByCookie, renewAccess, startSession } from "../security/sessions.js";
+import { clientOrigins } from "../utils/origins.js";
+import { assertValidId } from "../utils/validate.js";
 
 const RESET_MINUTES = 30;
 const MIN_PASSWORD = 6;
-const hashToken = (t) => crypto.createHash("sha256").update(t).digest("hex");
-// First CLIENT_URL if several are configured (comma-separated)
-const clientUrl = () => String(process.env.CLIENT_URL || "http://localhost:5173").split(",")[0].trim().replace(/\/$/, "");
+const hashToken = (t) => Buffer.from(sha256(new TextEncoder().encode(t))).toString("hex");
 
 // Emails are stored lowercase (schema), so look them up the same way —
 // "Swapnil@Mail.com" must find "swapnil@mail.com". Non-strings (e.g. a
@@ -40,6 +44,32 @@ const publicUser = (user) => ({
   avatarUrl: user.avatarUrl || "",
 });
 
+// What the client keeps about the login. Owners also get their restaurant.
+const sessionPayload = async (user) => {
+  const payload = { success: true, user: publicUser(user) };
+  if (user.role === "owner") {
+    const restaurant = await Restaurant.findOne({ owner: user._id });
+    payload.restaurant = restaurant && {
+      id: restaurant._id,
+      businessName: restaurant.businessName,
+      status: restaurant.status,
+      rejectionReason: restaurant.rejectionReason,
+    };
+  }
+  return payload;
+};
+
+// The password was right (or the account is new): email a code and tell the
+// client to ask for it. Nobody is logged in yet.
+const askForCode = async (user) => ({ success: true, otpRequired: true, ...(await sendLoginCode(user)) });
+
+// Errors from security/loginCodes.js carry a status, and `restart` when the
+// user has to enter the password again
+const answerCodeError = (res, err) => {
+  if (!err.status) throw err;
+  res.status(err.status).json({ success: false, message: err.message, restart: err.restart });
+};
+
 // @desc   Register a regular user (food seeker)
 // @route  POST /api/auth/register
 // @access Public
@@ -59,11 +89,11 @@ export const registerUser = asyncHandler(async (req, res) => {
 
   const user = await User.create({ name, email, phone, password, role: "user" });
 
-  res.status(201).json({
-    success: true,
-    token: generateToken(user._id, user.role),
-    user: publicUser(user),
-  });
+  try {
+    res.status(201).json(await askForCode(user));
+  } catch (err) {
+    answerCodeError(res, err);
+  }
 });
 
 // @desc   Register a restaurant owner + create their pending restaurant
@@ -93,8 +123,9 @@ export const registerOwner = asyncHandler(async (req, res) => {
 
   const owner = await User.create({ name, email, phone, password, role: "owner" });
 
+  let restaurant;
   try {
-    const restaurant = await Restaurant.create({
+    restaurant = await Restaurant.create({
       owner: owner._id,
       businessName,
       tradeLicenseNo,
@@ -110,30 +141,26 @@ export const registerOwner = asyncHandler(async (req, res) => {
       },
       status: "pending",
     });
-
-    const tpl = applicationReceivedEmail(owner.name, restaurant.businessName);
-    notify({ userId: owner._id, userEmail: owner.email, type: "application_received", title: "Application received", message: "Your restaurant " + restaurant.businessName + " is under review.", link: "/owner", emailSubject: tpl.subject, emailHtml: tpl.html });
-
-    res.status(201).json({
-      success: true,
-      message:
-        "Registration submitted. An admin will verify your restaurant before it appears publicly.",
-      token: generateToken(owner._id, owner.role),
-      user: publicUser(owner),
-      restaurant: {
-        id: restaurant._id,
-        businessName: restaurant.businessName,
-        status: restaurant.status,
-      },
-    });
   } catch (error) {
     await User.deleteOne({ _id: owner._id });
     await deleteUserKeys(owner._id);
     throw error;
   }
+
+  const tpl = applicationReceivedEmail(owner.name, restaurant.businessName);
+  notify({ userId: owner._id, userEmail: owner.email, type: "application_received", title: "Application received", message: "Your restaurant " + restaurant.businessName + " is under review.", link: "/owner", emailSubject: tpl.subject, emailHtml: tpl.html });
+
+  try {
+    res.status(201).json({
+      ...(await askForCode(owner)),
+      message: "Registration submitted. An admin will verify your restaurant before it appears publicly.",
+    });
+  } catch (err) {
+    answerCodeError(res, err);
+  }
 });
 
-// @desc   Login for all roles
+// @desc   Login for all roles, step 1: password → a code is emailed
 // @route  POST /api/auth/login
 // @access Public
 export const login = asyncHandler(async (req, res) => {
@@ -147,7 +174,8 @@ export const login = asyncHandler(async (req, res) => {
 
   const user = await User.findOne({ email }).select("+password");
 
-  if (!user || !(await user.matchPassword(password))) {
+  // Also hash for an unknown email, or the faster answer would give it away
+  if (!(await verifyPassword(password, user?.password))) {
     res.status(401);
     throw new Error("Invalid email or password");
   }
@@ -157,42 +185,112 @@ export const login = asyncHandler(async (req, res) => {
     throw new Error("This account has been deactivated. Contact support.");
   }
 
-  const payload = {
-    success: true,
-    token: generateToken(user._id, user.role),
-    user: publicUser(user),
-  };
-
-  if (user.role === "owner") {
-    const restaurant = await Restaurant.findOne({ owner: user._id });
-    payload.restaurant = restaurant && {
-      id: restaurant._id,
-      businessName: restaurant.businessName,
-      status: restaurant.status,
-      rejectionReason: restaurant.rejectionReason,
-    };
+  try {
+    res.json(await askForCode(user));
+  } catch (err) {
+    answerCodeError(res, err);
   }
+});
 
-  res.json(payload);
+// @desc   Login, step 2: the emailed code → session cookies
+// @route  POST /api/auth/verify-otp   { challengeId, code }
+// @access Public
+export const verifyOtp = asyncHandler(async (req, res) => {
+  let userId;
+  try {
+    userId = await checkLoginCode(req.body.challengeId, req.body.code);
+  } catch (err) {
+    return answerCodeError(res, err);
+  }
+  const user = await User.findById(userId);
+  if (!user || !user.isActive) {
+    res.status(403);
+    throw new Error("This account has been deactivated. Contact support.");
+  }
+  await startSession(req, res, user);
+  res.json(await sessionPayload(user));
+});
+
+// @desc   Email another code for the same login
+// @route  POST /api/auth/resend-otp   { challengeId }
+// @access Public
+export const resendOtp = asyncHandler(async (req, res) => {
+  try {
+    const login = await resendLoginCode(req.body.challengeId, (id) => User.findOne({ _id: id, isActive: true }));
+    res.json({ success: true, otpRequired: true, ...login });
+  } catch (err) {
+    answerCodeError(res, err);
+  }
+});
+
+// @desc   New 15-minute token, using the long-lived session cookie
+// @route  POST /api/auth/refresh
+// @access Session cookie
+export const refresh = asyncHandler(async (req, res) => {
+  const session = await findSessionByCookie(req.headers);
+  const user = session && (await User.findById(session.user).select("role isActive"));
+  if (!user?.isActive || !(await renewAccess(req, res, session, user.role))) {
+    clearSessionCookies(res);
+    res.status(401);
+    throw new Error("Your session has ended — please log in again");
+  }
+  res.json({ success: true });
+});
+
+// @desc   Log out this browser. Works with an expired token too.
+// @route  POST /api/auth/logout
+// @access Public
+export const logout = asyncHandler(async (req, res) => {
+  const session = await findSessionByCookie(req.headers);
+  if (session) await endSessions({ _id: session._id });
+  clearSessionCookies(res);
+  res.json({ success: true });
+});
+
+// @desc   Devices that are logged in to this account
+// @route  GET /api/auth/sessions
+// @access Private
+export const getSessions = asyncHandler(async (req, res) => {
+  const sessions = await Session.find({ user: req.user._id, expiresAt: { $gt: new Date() } })
+    .sort({ lastSeenAt: -1 })
+    .lean();
+  res.json({
+    success: true,
+    sessions: sessions.map((s) => ({
+      id: s._id,
+      device: s.device,
+      createdAt: s.createdAt,
+      lastSeenAt: s.lastSeenAt,
+      current: req.session._id.equals(s._id),
+    })),
+  });
+});
+
+// @desc   Log out one device
+// @route  DELETE /api/auth/sessions/:id
+// @access Private (your own sessions)
+export const deleteSession = asyncHandler(async (req, res) => {
+  assertValidId(req.params.id, res, "session id");
+  if ((await endSessions({ _id: req.params.id, user: req.user._id })) === 0) {
+    res.status(404);
+    throw new Error("Session not found — it may have ended already");
+  }
+  if (req.session._id.equals(req.params.id)) clearSessionCookies(res);
+  res.json({ success: true });
+});
+
+// @desc   Log out every other device
+// @route  DELETE /api/auth/sessions
+// @access Private
+export const deleteOtherSessions = asyncHandler(async (req, res) => {
+  res.json({ success: true, ended: await endUserSessions(req.user._id, req.session._id) });
 });
 
 // @desc   Current session (restores login on page refresh)
 // @route  GET /api/auth/me
 // @access Private
 export const getMe = asyncHandler(async (req, res) => {
-  const payload = { success: true, user: publicUser(req.user) };
-
-  if (req.user.role === "owner") {
-    const restaurant = await Restaurant.findOne({ owner: req.user._id });
-    payload.restaurant = restaurant && {
-      id: restaurant._id,
-      businessName: restaurant.businessName,
-      status: restaurant.status,
-      rejectionReason: restaurant.rejectionReason,
-    };
-  }
-
-  res.json(payload);
+  res.json(await sessionPayload(req.user));
 });
 
 // @desc   Update own profile
@@ -227,7 +325,8 @@ export const updateMe = asyncHandler(async (req, res) => {
       res.status(400);
       throw new Error("Current password is incorrect");
     }
-    user.password = password;
+    user.password = password; // logs out every other device (models/User.js)
+    user.$locals.keepSession = req.session._id;
   }
 
   // M1-3 — dietary preferences & allergies
@@ -261,10 +360,7 @@ export const updateMe = asyncHandler(async (req, res) => {
   await user.save();
   if (oldAvatar) replaceImage(oldAvatar, user.avatarUrl);
 
-  const payload = { success: true, user: publicUser(user) };
-  // A password change signs out every other session; this one gets a fresh token
-  if (password) payload.token = generateToken(user._id, user.role);
-  res.json(payload);
+  res.json({ success: true, user: publicUser(user) });
 });
 
 // @desc   Email a password-reset link. Always answers the same way, so it
@@ -289,12 +385,12 @@ export const forgotPassword = asyncHandler(async (req, res) => {
   const recent = user.passwordResetExpires && user.passwordResetExpires.getTime() - Date.now() > (RESET_MINUTES - 1) * 60000;
   if (recent) return res.json(reply);
 
-  const token = crypto.randomBytes(32).toString("hex");
+  const token = Buffer.from(randomBytes(32)).toString("hex");
   user.passwordResetTokenHash = hashToken(token);
   user.passwordResetExpires = new Date(Date.now() + RESET_MINUTES * 60000);
   await user.save({ validateBeforeSave: false });
 
-  const link = `${clientUrl()}/reset-password/${token}`;
+  const link = `${clientOrigins()[0]}/reset-password/${token}`;
   const tpl = passwordResetEmail(user.name, link, RESET_MINUTES);
   const sent = await sendEmail({ to: user.email, subject: tpl.subject, html: tpl.html });
   // Demo accounts (@test.com) can't receive mail. With SHOW_RESET_LINKS=true
@@ -305,7 +401,8 @@ export const forgotPassword = asyncHandler(async (req, res) => {
   res.json(reply);
 });
 
-// @desc   Set a new password with the emailed token, then log in
+// @desc   Set a new password with the emailed token, then log in. No code is
+//         asked for: opening the link already proved they can read the email.
 // @route  POST /api/auth/reset-password/:token   { password }
 // @access Public
 export const resetPassword = asyncHandler(async (req, res) => {
@@ -330,22 +427,13 @@ export const resetPassword = asyncHandler(async (req, res) => {
     throw new Error("This reset link is invalid or has expired");
   }
 
-  user.password = password; // pre-save hashes it and logs out other sessions
+  user.password = password; // saving hashes it and logs out every device
   user.passwordResetTokenHash = undefined;
   user.passwordResetExpires = undefined;
   await user.save();
 
-  const payload = { success: true, token: generateToken(user._id, user.role), user: publicUser(user) };
-  if (user.role === "owner") {
-    const restaurant = await Restaurant.findOne({ owner: user._id });
-    payload.restaurant = restaurant && {
-      id: restaurant._id,
-      businessName: restaurant.businessName,
-      status: restaurant.status,
-      rejectionReason: restaurant.rejectionReason,
-    };
-  }
-  res.json(payload);
+  await startSession(req, res, user);
+  res.json(await sessionPayload(user));
 });
 
 // @desc   Permanently delete your own (food-seeker) account
@@ -367,5 +455,6 @@ export const deleteMe = asyncHandler(async (req, res) => {
   }
 
   await deleteUserAccount(user._id);
+  clearSessionCookies(res);
   res.json({ success: true, message: "Your account and its data have been deleted" });
 });

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { updateProfile } from "../api/auth";
 import { Card } from "./ui";
@@ -81,6 +81,16 @@ export function ChangePasswordCard() {
       <button className="kk-btn kk-btn--primary kk-btn--sm" onClick={submit} disabled={busy}>
         {busy ? "Saving…" : "Change password"}
       </button>
+    </Card>
+  );
+}
+
+export function SessionsCard() {
+  return (
+    <Card className="kk-account-card">
+      <h3 className="kk-section-title">Active sessions</h3>
+      <p className="kk-account-card__hint">See where you are logged in, and log out devices you don't use any more.</p>
+      <Link to="/account/sessions" className="kk-btn kk-btn--outline kk-btn--sm">Manage devices</Link>
     </Card>
   );
 }

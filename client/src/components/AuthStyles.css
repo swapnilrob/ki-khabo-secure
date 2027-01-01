@@ -169,3 +169,20 @@ textarea.kk-input {
 .kk-auth-success p {
   margin-top: var(--kk-space-1);
 }
+
+/* ── Login code ── */
+.kk-auth-code {
+  height: 56px;
+  text-align: center;
+  font-family: var(--kk-font-mono);
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: 10px;
+}
+
+.kk-auth-note {
+  margin-top: var(--kk-space-4);
+  text-align: center;
+  font-size: 13px;
+  color: var(--kk-text-secondary);
+}

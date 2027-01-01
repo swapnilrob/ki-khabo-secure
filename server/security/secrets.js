@@ -1,4 +1,5 @@
 import * as rsa from "../crypto/rsa.js";
+import { hmacSha256 } from "../crypto/hmac.js";
 
 // Secrets that live in server/.env, never in the database.
 // `npm run keys:setup` creates them.
@@ -36,3 +37,13 @@ export const getIndexKey = () => (indexKey ??= hmacKey("INDEX_HMAC_KEY"));
 
 // HMAC key of the integrity tags (integrity.js)
 export const getTagKey = () => (tagKey ??= hmacKey("TAG_HMAC_KEY"));
+
+// Key for one kind of login secret ("access token", "login code", …), made
+// from JWT_SECRET. Each purpose gets its own key, so a value made for one can
+// never be passed off as another.
+export const getAuthKey = (purpose) => {
+  const secret = process.env.JWT_SECRET || "";
+  if (!secret) throw missing("JWT_SECRET");
+  const utf8 = new TextEncoder();
+  return hmacSha256(utf8.encode(secret), utf8.encode(`ki-khabo|${purpose}`));
+};

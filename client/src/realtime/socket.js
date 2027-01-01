@@ -1,18 +1,22 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { io } from "socket.io-client";
+import { refreshSession } from "../api/axios";
+import { isSignedIn } from "../api/session";
 
 // One shared Socket.io connection for live order tracking and notifications.
-// It logs in with the same token as the REST API (kk_token), so the server
-// knows which user / restaurant rooms to put it in.
+// It logs in with the same cookie as the REST API, so the server knows which
+// user / restaurant rooms to put it in.
 
 // VITE_API_URL is ".../api" — the socket server lives on the same host
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
 const SOCKET_URL = API_URL.replace(/\/api\/?$/, "");
 
 let socket = null;
-let socketToken = null;
 let connected = false;
 const listeners = new Set();
+
+// Window event: the server ended this connection on purpose
+export const SESSION_CLOSED = "kk:session-closed";
 
 const setConnected = (value) => {
   if (connected === value) return;
@@ -21,26 +25,40 @@ const setConnected = (value) => {
 };
 
 // Returns the live socket for the current login, or null when logged out.
-// A different token (re-login as someone else) gets a fresh connection.
+// (AuthContext disconnects it when someone logs in or out.)
 export const getSocket = () => {
-  const token = localStorage.getItem("kk_token");
-  if (!token) {
+  if (!isSignedIn()) {
     disconnectSocket();
     return null;
   }
-  if (socket && socketToken === token) return socket;
+  if (socket) return socket;
 
-  disconnectSocket();
-  socketToken = token;
-  socket = io(SOCKET_URL, {
-    auth: { token },
+  const current = io(SOCKET_URL, {
+    withCredentials: true,
     // Render's free tier can take ~30 s to wake up; keep trying quietly
     reconnectionDelayMax: 10000,
   });
-  socket.on("connect", () => setConnected(true));
-  socket.on("disconnect", () => setConnected(false));
-  socket.on("connect_error", () => setConnected(false));
-  return socket;
+  socket = current;
+  let renewed = false;
+  current.on("connect", () => {
+    renewed = false;
+    setConnected(true);
+  });
+  current.on("disconnect", (reason) => {
+    setConnected(false);
+    if (reason === "io server disconnect") window.dispatchEvent(new Event(SESSION_CLOSED));
+  });
+  current.on("connect_error", () => {
+    setConnected(false);
+    // `active` means it retries by itself (server unreachable). Otherwise the
+    // server said no: most likely the 15-minute token ran out.
+    if (current.active || renewed) return;
+    renewed = true;
+    refreshSession()
+      .then(() => { if (socket === current) current.connect(); })
+      .catch(() => {});
+  });
+  return current;
 };
 
 export const disconnectSocket = () => {
@@ -49,7 +67,6 @@ export const disconnectSocket = () => {
     socket.disconnect();
   }
   socket = null;
-  socketToken = null;
   setConnected(false);
 };
 

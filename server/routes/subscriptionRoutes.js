@@ -13,9 +13,9 @@ const router = express.Router();
 
 router.get("/plans", getPlans);
 router.post("/create-checkout", protect, authorize("user"), createCheckout);
-router.post("/verify", protect, verifyCheckout);
-router.get("/status", protect, getStatus);
-router.get("/history", protect, getHistory);
+router.post("/verify", protect, authorize("user"), verifyCheckout);
+router.get("/status", protect, authorize("user"), getStatus);
+router.get("/history", protect, authorize("user"), getHistory);
 router.post("/cancel", protect, authorize("user"), cancelSubscription);
 
 export default router; 

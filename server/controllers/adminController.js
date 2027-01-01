@@ -1,5 +1,6 @@
 import asyncHandler from "express-async-handler";
 import User from "../models/User.js";
+import { endUserSessions } from "../security/sessions.js";
 import Restaurant from "../models/Restaurant.js";
 import Settings from "../models/Settings.js";
 import notify from "../utils/notify.js";
@@ -232,6 +233,7 @@ export const toggleUserActive = asyncHandler(async (req, res) => {
 
   user.isActive = !user.isActive;
   await user.save();
+  if (!user.isActive) await endUserSessions(user._id); // log them out everywhere
 
   res.json({
     success: true,
