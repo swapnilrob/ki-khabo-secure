@@ -2,6 +2,8 @@ import mongoose from "mongoose";
 import { openAll, seal } from "./envelope.js";
 import { getEncryptionKey } from "./keyStore.js";
 import { blindIndex } from "./blindIndex.js";
+import { IntegrityError, TAG, isTagValid, makeTag } from "./integrity.js";
+import { logDamaged } from "./securityLog.js";
 
 // Mongoose plugin: keeps chosen fields encrypted in the database while the
 // rest of the code goes on using them normally (user.name, user.email = …).
@@ -14,12 +16,14 @@ import { blindIndex } from "./blindIndex.js";
 //     blindIndexes: { email: "emailIndex" },   // searchable by exact value
 //   });
 //
-// In MongoDB only `secure.<group>` (ciphertext) and the blind indexes exist.
+// In MongoDB only `secure.<group>` (ciphertext), the blind indexes and
+// `secureTag` exist. The tag (integrity.js) is checked on every read: if it is
+// wrong, nothing in that record is decrypted.
 // The plaintext fields are virtuals, so Mongoose has no way to save them.
 //
 // Reading: find/findOne/findOneAndUpdate, populate and .lean() all decrypt.
 // Writing: only create() and save(). Update queries on these fields throw.
-// NOT covered: aggregate() — leave `secure` out of what it returns.
+// NOT covered: aggregate() — leave `secure` and `secureTag` out of what it returns.
 
 export const UNREADABLE = "[unreadable]";
 export const secureModels = []; // used by key rotation and the migration
@@ -40,10 +44,11 @@ export default function secureFields(schema, { model, owner, fields, groups, bli
   const names = Object.keys(fields);
   if (names.some((f) => !groupOf[f])) throw new Error(`${model}: every secure field needs a group`);
   const indexPaths = Object.values(blindIndexes);
+  const hiddenPaths = [...indexPaths, TAG];
 
   schema.add({
     secure: Object.fromEntries(Object.keys(groups).map((g) => [g, { type: String }])),
-    ...Object.fromEntries(indexPaths.map((p) => [p, { type: String }])),
+    ...Object.fromEntries(hiddenPaths.map((p) => [p, { type: String }])),
   });
   for (const p of indexPaths) {
     schema.index({ [p]: 1 }, { unique: true, partialFilterExpression: { [p]: { $type: "string" } } });
@@ -77,6 +82,10 @@ export default function secureFields(schema, { model, owner, fields, groups, bli
     }
     return out;
   };
+  // What is stored in `secure`, without the empty groups
+  const storedGroups = (secure) =>
+    Object.fromEntries(Object.keys(groups).filter((g) => secure?.[g]).map((g) => [g, secure[g]]));
+
   const indexValues = (plain, changed) => {
     const out = {};
     for (const [field, path] of Object.entries(blindIndexes)) {
@@ -150,16 +159,51 @@ export default function secureFields(schema, { model, owner, fields, groups, bli
 
     const ownerDoc = this.get(owner);
     const sealed = await sealGroups(ownerDoc?._id || ownerDoc, this._id, state.plain, changed);
+
+    // The tag covers the whole record, so it is made from what is stored right
+    // now (another request or a key rotation may have saved in the meantime)
+    // plus these changes.
+    let stored = {};
+    if (!this.isNew) {
+      const current = await this.constructor.collection.findOne({ _id: this._id }, { projection: { secure: 1, [TAG]: 1 } });
+      stored = storedGroups(current?.secure);
+      const replacesAll = Object.keys(groups).every((g) => changed.includes(g));
+      if (current && !replacesAll && !isTagValid(model, this._id, stored, current[TAG])) {
+        // A new tag would make the changed value look genuine. Only replacing
+        // everything (the author rewrites a post) is allowed.
+        logDamaged("tag_failed", model, this._id, "update refused");
+        throw new IntegrityError("This record was changed outside the app, so it can't be updated");
+      }
+      // Save only if the record still has the tag we just read. Otherwise
+      // Mongoose throws a DocumentNotFoundError (answered with 409).
+      this.$where = { ...this.$where, [TAG]: current?.[TAG] ?? null };
+      state.guarded = true;
+    }
+    this.set(TAG, makeTag(model, this._id, { ...stored, ...sealed }));
+
     for (const [group, value] of Object.entries(sealed)) this.set(`secure.${group}`, value);
     for (const [path, value] of Object.entries(indexValues(state.plain, changed))) this.set(path, value);
     state.pending = texts;
   });
 
+  const releaseGuard = (doc) => {
+    const state = doc?.$locals?.secure;
+    if (!state?.guarded) return;
+    const { [TAG]: _used, ...rest } = doc.$where;
+    doc.$where = Object.keys(rest).length ? rest : undefined;
+    state.guarded = false;
+  };
+
   schema.post("save", function () {
+    releaseGuard(this);
     const state = getState(this);
     if (!state?.pending) return;
     Object.assign(state.saved, state.pending);
     state.pending = null;
+  });
+  schema.post("save", function (err, doc, next) {
+    releaseGuard(this);
+    next(err);
   });
 
   schema.pre("insertMany", () => {
@@ -192,17 +236,16 @@ export default function secureFields(schema, { model, owner, fields, groups, bli
       Object.entries(query.projection() || {}).map(([k, v]) => (k.startsWith("-") ? [k.slice(1), 0] : [k, v]))
     );
     const entries = Object.entries(projection).filter(([k]) => !k.startsWith("+") && k !== "_id");
-    if (entries.length === 0) return new Set(names);
+    if (entries.length === 0) return projection._id ? new Set() : new Set(names); // exists() asks for _id only
 
     const including = entries.some(([, v]) => v);
     const next = Object.fromEntries(Object.entries(projection).filter(([k]) => !groupOf[k.split(".")[0]]));
     const asked = new Set(entries.map(([k]) => k.split(".")[0]).filter((k) => groupOf[k]));
     const visible = new Set(names.filter((f) => asked.has(f) === including));
-    for (const group of Object.keys(groups)) {
-      const wanted = groups[group].fields.some((f) => visible.has(f));
-      if (including && wanted) next[`secure.${group}`] = 1;
-      if (!including && !wanted) next[`secure.${group}`] = 0;
-    }
+    // All of `secure` or none of it: the tag can only be checked on the whole.
+    // Only the groups that were asked for are decrypted.
+    if (including && visible.size) Object.assign(next, { secure: 1, [TAG]: 1 });
+    if (!including && !visible.size) next.secure = 0;
     if (including && visible.size && owner !== "_id") next[owner] = 1; // needed to save again
     if (including && Object.keys(next).length === 0) next._id = 1;
     query.projection(next);
@@ -211,14 +254,14 @@ export default function secureFields(schema, { model, owner, fields, groups, bli
 
   const touchesSecure = (key) => {
     const root = key.split(".")[0];
-    return !!groupOf[root] || root === "secure" || indexPaths.includes(root);
+    return !!groupOf[root] || root === "secure" || hiddenPaths.includes(root);
   };
 
   schema.pre(QUERIES, { query: true, document: false }, function () {
     this.setQuery(rewriteFilter(this.getFilter()));
     for (const [key, value] of Object.entries(this.getUpdate() || {})) {
       const paths = key.startsWith("$") ? Object.keys(value || {}) : [key];
-      const bad = key !== "$unset" && paths.find(touchesSecure);
+      const bad = paths.find(touchesSecure);
       if (bad) throw new Error(`${model}.${bad} is encrypted — change it with save(), not an update query`);
     }
     if (Object.keys(this.getOptions().sort || {}).some(touchesSecure)) {
@@ -235,14 +278,24 @@ export default function secureFields(schema, { model, owner, fields, groups, bli
     const visible = this.$secureVisible || new Set(names);
     const loaded = Object.keys(groups).filter((g) => groups[g].fields.some((f) => visible.has(f)));
 
-    const jobs = docs.flatMap((doc) =>
+    // Nothing of a record is decrypted unless its tag is right
+    const genuine = new Set(docs);
+    if (loaded.length) {
+      for (const doc of docs) {
+        if (isTagValid(model, doc._id, storedGroups(doc.secure), doc[TAG])) continue;
+        genuine.delete(doc);
+        logDamaged("tag_failed", model, doc._id, doc[TAG] ? "changed outside the app" : "has no tag");
+      }
+    }
+
+    const jobs = [...genuine].flatMap((doc) =>
       loaded.filter((group) => doc.secure?.[group]).map((group) => ({
         doc, group, value: doc.secure[group], label: labelFor(model, doc._id, group),
       }))
     );
     const opened = await openAll(jobs);
 
-    const byDoc = new Map(docs.map((doc) => [doc, { values: {}, failed: new Set() }]));
+    const byDoc = new Map(docs.map((doc) => [doc, { values: {}, failed: new Set(genuine.has(doc) ? [] : loaded) }]));
     jobs.forEach(({ doc, group }, i) => {
       const entry = byDoc.get(doc);
       if (opened[i].ok) Object.assign(entry.values, groupValues(group, opened[i].plaintext));
@@ -260,7 +313,7 @@ export default function secureFields(schema, { model, owner, fields, groups, bli
           } else doc[f] = plainObject[f];
         }
         delete doc.secure;
-        for (const p of indexPaths) delete doc[p];
+        for (const p of hiddenPaths) delete doc[p];
         continue;
       }
       const state = newState({ plain, visible: new Set(visible), loaded: new Set(loaded), failed });
@@ -274,12 +327,35 @@ export default function secureFields(schema, { model, owner, fields, groups, bli
     virtuals: { pathsToSkip: ["id"] },
     transform: (_doc, ret) => {
       delete ret.secure;
-      for (const p of indexPaths) delete ret[p];
+      for (const p of hiddenPaths) delete ret[p];
       return ret;
     },
   };
   schema.set("toJSON", output);
   schema.set("toObject", output);
 
-  secureModels.push({ model, owner, groups, fields: names, blindIndexes, Plain, sealGroups, indexValues });
+  secureModels.push({ model, owner, groups, fields: names, blindIndexes, Plain, sealGroups, indexValues, storedGroups });
 }
+
+// Delete the encrypted values of matching records but keep the records
+// (orders of a deleted account). Each gets a tag that says "nothing here".
+export const eraseSecure = async (Model, filter) => {
+  for await (const { _id } of Model.collection.find(filter, { projection: { _id: 1 } })) {
+    await Model.collection.updateOne({ _id }, { $unset: { secure: 1 }, $set: { [TAG]: makeTag(Model.modelName, _id, {}) } });
+  }
+};
+
+// Run once at startup, after the database is connected.
+export const checkTags = async () => {
+  const users = mongoose.connection.collection("users");
+  const tagged = await users.find({ [TAG]: { $exists: true } }, { projection: { secure: 1, [TAG]: 1 } }).limit(20).toArray();
+  if (tagged.length === 0) {
+    if (await users.findOne({ secure: { $exists: true } }, { projection: { _id: 1 } })) {
+      throw new Error('This database has no integrity tags yet. Run "npm run encrypt:data" once, then start again.');
+    }
+    return;
+  }
+  if (!tagged.some((u) => isTagValid("User", u._id, u.secure, u[TAG]))) {
+    throw new Error("TAG_HMAC_KEY is not the key this database was tagged with. Put the original key back in server/.env.");
+  }
+};

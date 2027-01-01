@@ -13,7 +13,7 @@ const notificationSchema = new mongoose.Schema(
       type: String,
       enum: [
         "order_placed", "order_approved", "order_rejected",
-        "order_rescheduled", "order_completed", "order_cancelled",
+        "order_rescheduled", "order_completed", "order_cancelled", "order_message",
         "reservation_placed", "reservation_approved", "reservation_rejected",
         "reservation_rescheduled",
         "new_order_for_owner", "new_reservation_for_owner",

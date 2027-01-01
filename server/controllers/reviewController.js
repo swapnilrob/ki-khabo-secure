@@ -18,7 +18,7 @@ const publicReview = (r) => ({
   rating: r.rating,
   comment: r.comment,
   photos: r.photos || [],
-  ownerResponse: r.ownerResponse,
+  ownerResponse: r.reply,
   createdAt: r.createdAt,
   updatedAt: r.updatedAt,
 });
@@ -301,11 +301,8 @@ export const respondToReview = asyncHandler(async (req, res) => {
     throw new Error("You can only respond to reviews on your own restaurant");
   }
 
-  review.ownerResponse = {
-    text: text.trim(),
-    respondedBy: req.user._id,
-    respondedAt: new Date(),
-  };
+  review.ownerReply = text.trim();
+  review.ownerResponse = { respondedBy: req.user._id, respondedAt: new Date() };
   await review.save();
 
   res.json({ success: true, review: publicReview(review) });

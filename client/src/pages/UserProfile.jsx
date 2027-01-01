@@ -117,6 +117,7 @@ export default function UserProfile() {
             {profile.location ? `${profile.location} · ` : ""}
             Member since {new Date(profile.memberSince).toLocaleDateString(undefined, { month: "short", year: "numeric" })}
           </p>
+          {profile.bio && <p className="kk-profile__bio">{profile.bio}</p>}
           <div className="kk-profile__stats">
             <span><strong>{profile.followers}</strong> followers</span>
             <span><strong>{profile.following}</strong> following</span>

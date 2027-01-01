@@ -1,9 +1,10 @@
 import mongoose from "mongoose";
+import secureFields from "../security/secureFields.js";
 
-// Owner's public reply, embedded inside a review (not its own collection).
+// Who replied for the restaurant, and when. The text of the reply is the
+// encrypted field `ownerReply`; `review.reply` puts the two together.
 const ownerResponseSchema = new mongoose.Schema(
   {
-    text: { type: String, required: true, trim: true, maxlength: 1000 },
     respondedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     respondedAt: { type: Date, default: Date.now },
   },
@@ -51,13 +52,6 @@ const reviewSchema = new mongoose.Schema(
       max: [5, "Rating cannot exceed 5 stars"],
     },
 
-    comment: {
-      type: String,
-      trim: true,
-      maxlength: [1000, "Review cannot exceed 1000 characters"],
-      default: "",
-    },
-
     // Up to 3 photos ("/api/images/<id>"), uploaded by the reviewer
     photos: {
       type: [String],
@@ -71,6 +65,37 @@ const reviewSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+// Both texts are encrypted with the reviewer's key
+reviewSchema.plugin(secureFields, {
+  model: "Review",
+  owner: "user",
+  fields: {
+    comment: {
+      type: String,
+      trim: true,
+      maxlength: [1000, "Review cannot exceed 1000 characters"],
+      default: "",
+    },
+    ownerReply: {
+      type: String,
+      trim: true,
+      maxlength: [1000, "A reply cannot exceed 1000 characters"],
+      default: "",
+    },
+  },
+  groups: {
+    comment: { algorithm: "ecc", fields: ["comment"] },
+    ownerReply: { algorithm: "ecc", fields: ["ownerReply"] },
+  },
+});
+
+// The restaurant's public reply as the API sends it, or null
+reviewSchema.virtual("reply").get(function () {
+  if (!this.ownerReply) return null;
+  const { respondedBy, respondedAt } = this.ownerResponse || {};
+  return { text: this.ownerReply, respondedBy, respondedAt };
+});
 
 // ── Guard against duplicate reviews ────────────────────────────────
 // One dish review per user per dish, and one ambience review per user

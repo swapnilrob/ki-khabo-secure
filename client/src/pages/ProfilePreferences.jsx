@@ -11,6 +11,7 @@ export default function ProfilePreferences() {
 
   const [name, setName] = useState(user?.name || "");
   const [location, setLocation] = useState(user?.location || "");
+  const [bio, setBio] = useState(user?.bio || "");
   const [dietaryPreferences, setDietaryPreferences] = useState(user?.dietaryPreferences || []);
   const [allergies, setAllergies] = useState(user?.allergies || []);
 
@@ -29,7 +30,7 @@ export default function ProfilePreferences() {
     setError("");
     setSaved(false);
     try {
-      const { user: updated } = await updateProfile({ name, location, dietaryPreferences, allergies });
+      const { user: updated } = await updateProfile({ name, location, bio, dietaryPreferences, allergies });
       updateUser(updated);
       setSaved(true);
     } catch (err) {
@@ -69,6 +70,10 @@ export default function ProfilePreferences() {
           <div className="kk-input-group">
             <label>Location</label>
             <input className="kk-input" value={location} onChange={(e) => { setLocation(e.target.value); setSaved(false); }} placeholder="e.g. Gulshan, Dhaka" />
+          </div>
+          <div className="kk-input-group">
+            <label htmlFor="kk-pp-bio">Bio ({bio.length}/300)</label>
+            <textarea id="kk-pp-bio" className="kk-input" rows={3} maxLength={300} value={bio} onChange={(e) => { setBio(e.target.value); setSaved(false); }} placeholder="A few words about you and the food you like" />
           </div>
         </div>
       </Card>

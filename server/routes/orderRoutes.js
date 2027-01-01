@@ -11,6 +11,7 @@ import {
   rescheduleOrder,
   completeOrder,
 } from "../controllers/orderController.js";
+import { getOrderMessages, sendOrderMessage } from "../controllers/orderMessageController.js";
 import { protect, authorize } from "../middleware/authMiddleware.js";
 
 const router = express.Router();
@@ -26,5 +27,9 @@ router.patch("/:id/approve",    protect, authorize("owner"), approveOrder);
 router.patch("/:id/reject",     protect, authorize("owner"), rejectOrder);
 router.patch("/:id/reschedule", protect, authorize("owner"), rescheduleOrder);
 router.patch("/:id/complete",   protect, authorize("owner"), completeOrder);
+
+// Chat between the customer and the restaurant
+router.get("/:id/messages",  protect, authorize("user", "owner"), getOrderMessages);
+router.post("/:id/messages", protect, authorize("user", "owner"), sendOrderMessage);
 
 export default router;

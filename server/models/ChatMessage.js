@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import secureFields from "../security/secureFields.js";
 
 // M3-1 — AI Nutrition & Diet Assistant (Mostahid)
 //
@@ -14,7 +15,6 @@ const chatMessageSchema = new mongoose.Schema(
       index: true,
     },
     role: { type: String, enum: ["user", "assistant"], required: true },
-    content: { type: String, required: true },
 
     // Dishes the assistant referenced in this reply (only set on
     // role: "assistant" messages) — lets the UI re-render the same
@@ -23,6 +23,13 @@ const chatMessageSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+chatMessageSchema.plugin(secureFields, {
+  model: "ChatMessage",
+  owner: "user",
+  fields: { content: { type: String, required: true } },
+  groups: { content: { algorithm: "ecc", fields: ["content"] } },
+});
 
 chatMessageSchema.index({ user: 1, createdAt: 1 });
 

@@ -6,6 +6,7 @@ import { hmacSha256 } from "../crypto/hmac.js";
 
 let masterKey = null;
 let indexKey = null;
+let tagKey = null;
 
 const missing = (name) =>
   new Error(`${name} is missing or invalid in server/.env. Run "npm run keys:setup" once to create it.`);
@@ -24,15 +25,18 @@ export const getMasterKey = () => {
   return masterKey;
 };
 
-// HMAC key of the blind indexes
-export const getIndexKey = () => {
-  if (!indexKey) {
-    const hex = process.env.INDEX_HMAC_KEY || "";
-    if (!/^[0-9a-f]{64}$/i.test(hex)) throw missing("INDEX_HMAC_KEY");
-    indexKey = new Uint8Array(Buffer.from(hex, "hex"));
-  }
-  return indexKey;
+// 32 bytes written as hex
+const hmacKey = (name) => {
+  const hex = process.env[name] || "";
+  if (!/^[0-9a-f]{64}$/i.test(hex)) throw missing(name);
+  return new Uint8Array(Buffer.from(hex, "hex"));
 };
+
+// HMAC key of the blind indexes
+export const getIndexKey = () => (indexKey ??= hmacKey("INDEX_HMAC_KEY"));
+
+// HMAC key of the integrity tags (integrity.js)
+export const getTagKey = () => (tagKey ??= hmacKey("TAG_HMAC_KEY"));
 
 // Key for one kind of login secret ("access token", "login code", …), made
 // from JWT_SECRET. Each purpose gets its own key, so a value made for one can

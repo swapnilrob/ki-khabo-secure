@@ -12,6 +12,7 @@
     "test:access": "node --test security/tests/access.test.js",
     "seed:admin": "node seed/createAdmin.js",
     "sync:ratings": "node seed/syncRatings.js",
+    "test:ecc": "node --test crypto/tests/ecc.test.js security/tests/integrity.test.js",
     "seed:restaurants": "node seed/seedDhakaRestaurants.js"
   },
   "dependencies": {

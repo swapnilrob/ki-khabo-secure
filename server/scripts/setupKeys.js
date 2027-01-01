@@ -1,6 +1,7 @@
 // Creates the secrets the security layer needs and adds them to server/.env:
 //   MASTER_RSA_KEY   wraps every user's private key
 //   INDEX_HMAC_KEY   key of the email / trade licence search index
+//   TAG_HMAC_KEY     key of the integrity tags
 //   JWT_SECRET       signs login tokens, and protects login codes
 //
 //   cd server && npm run keys:setup
@@ -20,6 +21,7 @@ const values = dotenv.parse(current);
 const make = {
   MASTER_RSA_KEY: () => Buffer.from(rsa.exportPrivateKey(rsa.generateKeyPair())).toString("base64"),
   INDEX_HMAC_KEY: () => Buffer.from(randomBytes(32)).toString("hex"),
+  TAG_HMAC_KEY: () => Buffer.from(randomBytes(32)).toString("hex"),
   JWT_SECRET: () => Buffer.from(randomBytes(32)).toString("hex"),
 };
 

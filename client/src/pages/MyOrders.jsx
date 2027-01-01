@@ -5,6 +5,7 @@ import AppLayout from "../components/AppLayout";
 import { Badge } from "../components/ui";
 import { useSocketEvent, useSocketConnected } from "../realtime/socket";
 import LiveBadge from "../components/LiveBadge";
+import OrderChat from "../components/OrderChat";
 import "../styles/orders.css";
 
 const STATUS_VARIANT = { pending: "neutral", approved: "success", rejected: "danger", rescheduled: "info", completed: "success", cancelled: "neutral" };
@@ -155,6 +156,8 @@ export default function MyOrders() {
                 <button className="kk-btn kk-btn--danger kk-btn--sm" onClick={() => handleCancel(o._id)}>Cancel</button>
               </div>
             )}
+
+            <OrderChat orderId={o._id} otherName={o.restaurant?.businessName || "the restaurant"} />
           </div>
         ))
       )}

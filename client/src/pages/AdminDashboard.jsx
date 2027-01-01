@@ -153,6 +153,7 @@ export default function AdminDashboard() {
           </button>
         ))}
         <Link to="/admin/keys" className="kk-admin-tab">Encryption keys</Link>
+        <Link to="/admin/security" className="kk-admin-tab">Security log</Link>
       </div>
 
       {/* ════════ OVERVIEW ════════ */}

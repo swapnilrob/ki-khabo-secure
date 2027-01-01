@@ -35,8 +35,10 @@ import orderChatRoutes from "./routes/orderChatRoutes.js";
 import imageRoutes from "./routes/imageRoutes.js";
 import postRoutes from "./routes/postRoutes.js";
 import keyRoutes from "./routes/keyRoutes.js";
+import securityLogRoutes from "./routes/securityLogRoutes.js";
 import { checkMasterKey } from "./security/keyStore.js";
-import { getAuthKey, getIndexKey } from "./security/secrets.js";
+import { checkTags } from "./security/secureFields.js";
+import { getAuthKey, getIndexKey, getTagKey } from "./security/secrets.js";
 import { HASH_FORMAT } from "./security/passwords.js";
 import User from "./models/User.js";
 import { startReminderScheduler } from "./utils/mealPlanReminders.js";
@@ -47,6 +49,7 @@ dotenv.config();
 connectDB()
   .then(async () => {
     getIndexKey();
+    getTagKey();
     getAuthKey("startup check");
     if (process.env.JWT_SECRET.length < 32) console.warn("⚠️  JWT_SECRET is short. Use at least 32 random characters.");
     await checkMasterKey();
@@ -54,6 +57,7 @@ connectDB()
     if (await User.collection.findOne({ email: { $exists: true } }, { projection: { _id: 1 } })) {
       throw new Error('This database still has unencrypted accounts. Run "npm run encrypt:data" once, then start again.');
     }
+    await checkTags();
     const oldPasswords = await User.collection.countDocuments({ password: { $not: HASH_FORMAT } });
     if (oldPasswords) {
       console.warn(
@@ -88,6 +92,7 @@ app.get("/api/health", (req, res) =>
 // ─── ROUTE REGISTRY ────────────────────────────────────────────────
 app.use("/api/auth", authRoutes);
 app.use("/api/admin/keys", keyRoutes);                 // CSE447 — key management
+app.use("/api/admin/security-log", securityLogRoutes); // CSE447 — failed tags, rotations
 app.use("/api/admin", adminRoutes);
 app.use("/api/restaurants", restaurantRoutes);
 app.use("/api/nutrition", nutritionRoutes);            // Mostahid (M2-1)

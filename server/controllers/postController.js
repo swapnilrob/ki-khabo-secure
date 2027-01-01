@@ -14,6 +14,7 @@ export const postItem = (p, eng) => ({
   user: { id: p.user._id, name: p.user.name, avatarUrl: p.user.avatarUrl || "" },
   text: p.text,
   imageUrl: p.imageUrl,
+  editedAt: p.editedAt || null,
   ...(eng || EMPTY_ENGAGEMENT),
   createdAt: p.createdAt,
 });
@@ -42,6 +43,37 @@ export const createPost = asyncHandler(async (req, res) => {
   const post = await Post.create({ user: req.user._id, text, imageUrl });
   await post.populate("user", "name avatarUrl");
   res.status(201).json({ success: true, post: postItem(post) });
+});
+
+// @desc   Change the text of your own post. The picture stays as it is.
+// @route  PUT /api/posts/:id   { text }
+// @access Private (user)
+export const updatePost = asyncHandler(async (req, res) => {
+  assertValidId(req.params.id, res, "post id");
+  const post = await Post.findById(req.params.id);
+  if (!post) {
+    res.status(404);
+    throw new Error("Post not found");
+  }
+  if (!post.user.equals(req.user._id)) {
+    res.status(403);
+    throw new Error("You can only edit your own posts");
+  }
+  if (typeof req.body.text !== "string") {
+    res.status(400);
+    throw new Error("The new text is required");
+  }
+  const text = req.body.text.trim();
+  if (!text && !post.imageUrl) {
+    res.status(400);
+    throw new Error("A post without a picture needs some text");
+  }
+  if (text !== post.text) {
+    post.text = text; // longer than 1000 characters: the model answers with 400
+    post.editedAt = new Date();
+    await post.save();
+  }
+  res.json({ success: true, post: { id: post._id, text: post.text, editedAt: post.editedAt } });
 });
 
 // @desc   Delete your own post (its likes, comments and picture go too)

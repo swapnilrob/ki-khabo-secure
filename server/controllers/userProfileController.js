@@ -16,7 +16,7 @@ export const getUserProfile = asyncHandler(async (req, res) => {
   assertValidId(userId, res, "user id");
 
   const user = await User.findOne({ _id: userId, role: "user", isActive: true }).select(
-    "name location avatarUrl createdAt"
+    "name location bio avatarUrl createdAt"
   );
   if (!user) {
     res.status(404);
@@ -46,6 +46,7 @@ export const getUserProfile = asyncHandler(async (req, res) => {
       id: user._id,
       name: user.name,
       location: user.location,
+      bio: user.bio,
       avatarUrl: user.avatarUrl || "",
       memberSince: user.createdAt,
       followers: counts.followers,
@@ -66,7 +67,7 @@ export const getUserProfile = asyncHandler(async (req, res) => {
         rating: r.rating,
         comment: r.comment,
         photos: r.photos || [],
-        ownerResponse: r.ownerResponse?.text || null,
+        ownerResponse: r.ownerReply || null,
         ...(eng.get(String(r._id)) || EMPTY_ENGAGEMENT),
         createdAt: r.createdAt,
       })),

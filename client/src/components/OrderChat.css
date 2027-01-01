@@ -1,0 +1,73 @@
+/* Customer–restaurant chat on an order card (CSE447) */
+.kk-order-chat {
+  margin-top: var(--kk-space-3);
+}
+
+.kk-order-chat__panel {
+  margin-top: var(--kk-space-3);
+  padding: var(--kk-space-3);
+  background: var(--kk-bg);
+  border-radius: var(--kk-radius-sm);
+}
+
+.kk-order-chat__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--kk-space-2);
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.kk-order-chat__msg {
+  align-self: flex-start;
+  max-width: 80%;
+  padding: var(--kk-space-2) var(--kk-space-3);
+  background: var(--kk-white);
+  border: 1px solid var(--kk-border);
+  border-radius: var(--kk-radius);
+}
+
+.kk-order-chat__msg--mine {
+  align-self: flex-end;
+  background: var(--kk-orange-light);
+  border-color: var(--kk-orange-light);
+}
+
+.kk-order-chat__text {
+  font-size: 13px;
+  color: var(--kk-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.kk-order-chat__time {
+  font-family: var(--kk-font-mono);
+  font-size: 11px;
+  color: var(--kk-text-muted);
+}
+
+.kk-order-chat__hint {
+  font-size: 13px;
+  color: var(--kk-text-muted);
+}
+
+.kk-order-chat__error {
+  margin-top: var(--kk-space-2);
+  font-size: 13px;
+  color: var(--kk-red);
+}
+
+.kk-order-chat__form {
+  display: flex;
+  align-items: center;
+  gap: var(--kk-space-2);
+  margin-top: var(--kk-space-3);
+}
+
+.kk-order-chat__form .kk-input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  background: var(--kk-white);
+  font-size: 13px;
+}
