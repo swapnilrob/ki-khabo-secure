@@ -24,7 +24,7 @@ const getTransporter = () => {
 
 // "rahim@gmail.com" → "ra***@gmail.com": logs shouldn't hold what the
 // database encrypts
-const mask = (email) => String(email).replace(/^(.{0,2}).*(@.*)$/, "$1***$2");
+export const maskEmail = (email) => String(email).replace(/^(.{0,2}).*(@.*)$/, "$1***$2");
 
 const sendEmail = async ({ to, subject, html }) => {
   if (!process.env.EMAIL_USER || !process.env.EMAIL_PASS) {
@@ -39,10 +39,10 @@ const sendEmail = async ({ to, subject, html }) => {
       subject,
       html,
     });
-    console.log("[EMAIL SENT]", mask(to), subject, info.messageId);
+    console.log("[EMAIL SENT]", maskEmail(to), subject, info.messageId);
     return info;
   } catch (err) {
-    console.error("[EMAIL FAIL]", mask(to), subject, err.message);
+    console.error("[EMAIL FAIL]", maskEmail(to), subject, err.message);
     return null;
   }
 };

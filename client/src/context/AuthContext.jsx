@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import api from "../api/axios";
-import { disconnectSocket } from "../realtime/socket";
+import { isSignedIn, setSignedIn } from "../api/session";
+import { disconnectSocket, SESSION_CLOSED } from "../realtime/socket";
 
 const AuthContext = createContext(null);
 
@@ -8,42 +9,57 @@ export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [restaurant, setRestaurant] = useState(null);
   // Only "loading" when there is a saved session to restore
-  const [loading, setLoading] = useState(() => !!localStorage.getItem("kk_token"));
+  const [loading, setLoading] = useState(isSignedIn);
 
   // Restore the session when the page is refreshed
   useEffect(() => {
-    const token = localStorage.getItem("kk_token");
-    if (!token) return;
+    if (!isSignedIn()) return;
     api
       .get("/auth/me")
       .then(({ data }) => {
         setUser(data.user);
         setRestaurant(data.restaurant || null);
       })
-      .catch(() => localStorage.removeItem("kk_token"))
+      .catch(() => {}) // api/axios.js deals with an ended session
       .finally(() => setLoading(false));
   }, []);
 
+  // The server closed the live connection: this device was probably logged
+  // out from another one. Any request finds out, and goes to the login page.
+  useEffect(() => {
+    const check = () => { api.get("/auth/me").catch(() => {}); };
+    window.addEventListener(SESSION_CLOSED, check);
+    return () => window.removeEventListener(SESSION_CLOSED, check);
+  }, []);
+
   const saveSession = (data) => {
-    localStorage.setItem("kk_token", data.token);
+    disconnectSocket(); // it may still be connected as another account
+    setSignedIn(true);
     setUser(data.user);
     setRestaurant(data.restaurant || null);
     return data.user;
   };
 
+  // Logging in and registering only start a login. They return what the code
+  // page needs; verifyCode finishes it.
   const login = async (email, password) => {
     const { data } = await api.post("/auth/login", { email, password });
+    return data;
+  };
+
+  const verifyCode = async (challengeId, code) => {
+    const { data } = await api.post("/auth/verify-otp", { challengeId, code });
     return saveSession(data);
   };
 
   const registerUser = async (payload) => {
     const { data } = await api.post("/auth/register", payload);
-    return saveSession(data);
+    return data;
   };
 
   const registerOwner = async (payload) => {
     const { data } = await api.post("/auth/register-owner", payload);
-    return saveSession(data);
+    return data;
   };
 
   // Forgot-password link → new password → logged straight in
@@ -52,25 +68,32 @@ export const AuthProvider = ({ children }) => {
     return saveSession(data);
   };
 
-  // Changing the password signs out other sessions; this one gets a new token
+  // Changing the password signs out every other device
   const changePassword = async (currentPassword, password) => {
     const { data } = await api.put("/auth/me", { currentPassword, password });
-    localStorage.setItem("kk_token", data.token);
-    disconnectSocket(); // the live connection logs back in with the new token
     setUser(data.user);
     return data.user;
   };
 
   const deleteAccount = async (password) => {
+    disconnectSocket(); // before the server closes it
     await api.delete("/auth/me", { data: { password } });
-    logout();
+    forgetUser();
   };
 
-  const logout = () => {
-    localStorage.removeItem("kk_token");
+  const forgetUser = () => {
+    setSignedIn(false);
     disconnectSocket(); // stop live updates for the old account
     setUser(null);
     setRestaurant(null);
+  };
+
+  // Only the server can remove the cookies. If it can't be reached, stay
+  // logged in rather than pretend.
+  const logout = async () => {
+    disconnectSocket();
+    await api.post("/auth/logout");
+    forgetUser();
   };
 
   // M1-3 — called after PUT /auth/me so the cached user reflects new
@@ -84,6 +107,7 @@ export const AuthProvider = ({ children }) => {
         restaurant,
         loading,
         login,
+        verifyCode,
         registerUser,
         registerOwner,
         logout,

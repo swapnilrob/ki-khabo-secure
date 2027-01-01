@@ -1,6 +1,6 @@
 import AppLayout from "../components/AppLayout";
 import { useAuth } from "../context/AuthContext";
-import { ProfilePhotoCard, ChangePasswordCard, DeleteAccountCard } from "../components/AccountSections";
+import { ProfilePhotoCard, ChangePasswordCard, SessionsCard, DeleteAccountCard } from "../components/AccountSections";
 
 // Account settings for every role (owners and admins have no Profile &
 // Preferences page): picture, password, delete.
@@ -12,6 +12,7 @@ export default function AccountSettings() {
       <p className="kk-page-subtitle">{user?.email}</p>
       <ProfilePhotoCard />
       <ChangePasswordCard />
+      <SessionsCard />
       <DeleteAccountCard />
     </AppLayout>
   );

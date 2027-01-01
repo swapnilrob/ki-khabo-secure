@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import { useLocation, useNavigate, Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import Navbar from "../components/Navbar";
 import "../components/AuthStyles.css";
@@ -7,8 +7,9 @@ import "../components/AuthStyles.css";
 export default function Login() {
   const { login } = useAuth();
   const navigate = useNavigate();
+  const { state } = useLocation(); // { message } when the code page sent them back
   const [form, setForm] = useState({ email: "", password: "" });
-  const [error, setError] = useState("");
+  const [error, setError] = useState(state?.message || "");
   const [busy, setBusy] = useState(false);
 
   const handleChange = (e) =>
@@ -19,8 +20,8 @@ export default function Login() {
     setError("");
     setBusy(true);
     try {
-      await login(form.email, form.password);
-      navigate("/dashboard");
+      const challenge = await login(form.email, form.password);
+      navigate("/verify-code", { state: challenge });
     } catch (err) {
       setError(err.response?.data?.message || "Login failed");
     } finally {

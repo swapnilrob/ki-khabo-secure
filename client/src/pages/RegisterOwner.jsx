@@ -29,11 +29,11 @@ export default function RegisterOwner() {
     setError("");
     setBusy(true);
     try {
-      await registerOwner({
+      const challenge = await registerOwner({
         ...form,
         cuisineTypes: form.cuisineTypes.split(",").map((c) => c.trim()).filter(Boolean),
       });
-      navigate("/owner");
+      navigate("/verify-code", { state: challenge });
     } catch (err) {
       setError(err.response?.data?.message || "Registration failed");
     } finally {

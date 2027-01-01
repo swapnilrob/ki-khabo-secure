@@ -45,7 +45,7 @@ Ki Khabo is a comprehensive food discovery and ordering platform built for the D
 | **Frontend** | React 19 (Vite), React Router, Axios |
 | **Backend** | Express.js, Node.js 18+ |
 | **Database** | MongoDB Atlas, Mongoose ODM |
-| **Auth** | JWT (JSON Web Tokens), bcrypt |
+| **Auth** | Password + emailed code, our own PBKDF2 and JWT, HttpOnly session cookies |
 | **External APIs** | Groq (OpenAI-compatible SDK), Google Maps, NodeMailer, Stripe |
 | **Deployment** | Render (API), Vercel (Client) |
 
@@ -64,7 +64,7 @@ Ki Khabo is a comprehensive food discovery and ordering platform built for the D
 ## Features
 
 ### Common Workflows
-- **Registration & Login** — JWT-based auth with role detection; multi-step owner registration with business verification
+- **Registration & Login** — password plus a code sent by email, with role detection; multi-step owner registration with business verification
 - **Admin Verification** — Restaurants must be approved before appearing in public search; admin can deactivate rule-violating profiles
 
 ### Module 1 — Discovery & Profiles
@@ -128,7 +128,26 @@ postSchema.plugin(secureFields, {
 
 Keys, reading, saving and rotation then work without further changes. Add the model to `server/scripts/encryptExisting.js` so existing records are converted too.
 
-**Temporary files:** `crypto/random.js`, `crypto/sha256.js` and `crypto/hmac.js` still use Node's built-in versions. Replace them with our own before submission, keeping the function names.
+## Login security (CSE447)
+
+| Part | Where |
+|---|---|
+| SHA-256, HMAC, random generator (HMAC_DRBG), PBKDF2, JWT | `server/crypto/` (tests: `npm run test:crypto`) |
+| Password hashing: 16-byte salt, 600,000 rounds, in a worker thread | `server/security/passwords.js` |
+| Login codes by email | `server/security/loginCodes.js`, `models/LoginCode.js` |
+| Sessions, cookies, device check | `server/security/sessions.js`, `models/Session.js` |
+| Requests from other websites are refused | `server/middleware/originCheck.js` |
+| Role check on every route | `server/middleware/authMiddleware.js` (test: `npm run test:access`) |
+
+**Logging in:** the right password sends a 6-digit code to the account's email. It works for 5 minutes and 5 tries; the database only holds a keyed hash of it. The right code starts a session.
+
+**Sessions:** two cookies that page scripts can't read. `kk_access` is a JWT that works for 15 minutes; `kk_session` works for 7 days and is only sent to `/api/auth`, where the client exchanges it for a new JWT. Every request also checks the session in the database, so logging out, changing the password or "Log out" on the Active sessions page (`/account/sessions`) works immediately. A session only works in the browser and system it started in.
+
+**Demo accounts** (`@test.com`) can't receive email. With `SHOW_OTP_CODES=true` in a local `server/.env`, codes are printed in the server terminal. It is ignored when `NODE_ENV=production`.
+
+**Passwords saved with bcrypt** no longer work. Run `npm run seed:admin` and `npm run seed:restaurants` once to re-hash the demo accounts; other accounts use "Forgot password?".
+
+The only thing still taken from Node's `crypto` is the operating system's randomness, as the seed in `crypto/random.js`.
 
 ---
 
@@ -167,8 +186,8 @@ ki-khabo/
 │   │   └── restaurantRoutes.js
 │   ├── seed/
 │   │   └── createAdmin.js           # Admin account seeder
-│   ├── utils/
-│   │   └── generateToken.js
+│   ├── crypto/                      # Our own algorithms and their tests
+│   ├── security/                    # Encryption, keys, passwords, sessions
 │   ├── .env                         # Secrets (not committed)
 │   ├── .env.example                 # Template for teammates
 │   ├── package.json
@@ -215,8 +234,7 @@ cp .env.example .env
 PORT=5000
 NODE_ENV=development
 MONGO_URI=mongodb+srv://<user>:<password>@cluster0.xxxxx.mongodb.net/kikhabo?retryWrites=true&w=majority
-JWT_SECRET=<a-long-random-string-at-least-32-chars>
-JWT_EXPIRES_IN=7d
+JWT_SECRET=<leave-empty-and-keys:setup-makes-one>
 CLIENT_URL=http://localhost:5173
 ADMIN_EMAIL=admin@kikhabo.com
 ADMIN_PASSWORD=<choose-a-strong-password>
@@ -228,7 +246,7 @@ STRIPE_WEBHOOK_SECRET=<your-stripe-webhook-secret>
 Seed the admin account and start the server:
 
 ```bash
-npm run keys:setup     # once: adds MASTER_RSA_KEY and INDEX_HMAC_KEY to server/.env
+npm run keys:setup     # once: adds MASTER_RSA_KEY, INDEX_HMAC_KEY and JWT_SECRET to server/.env
 npm run encrypt:data   # once, only if the database already has data
 npm run seed:admin
 npm run dev
@@ -267,7 +285,13 @@ Open `http://localhost:5173` in your browser.
 |---|---|---|---|
 | `POST` | `/register` | Public | Register a food seeker account |
 | `POST` | `/register-owner` | Public | Register a restaurant owner (creates a pending restaurant) |
-| `POST` | `/login` | Public | Login for all roles |
+| `POST` | `/login` | Public | Password check; emails a code and returns a `challengeId` |
+| `POST` | `/verify-otp` | Public | `{ challengeId, code }` — starts the session |
+| `POST` | `/resend-otp` | Public | `{ challengeId }` — another code (after a minute, twice at most) |
+| `POST` | `/refresh` | Session cookie | New 15-minute token |
+| `POST` | `/logout` | Public | End this session |
+| `GET` / `DELETE` | `/sessions` | Private | List your devices / log out all others |
+| `DELETE` | `/sessions/:id` | Private | Log out one device |
 | `GET` | `/me` | Private | Get current session |
 | `PUT` | `/me` | Private | Update own profile |
 
@@ -299,7 +323,7 @@ Open `http://localhost:5173` in your browser.
 | `POST` | `/api/auth/reset-password/:token` | Public | `{ password }` — sets it and logs in |
 | `DELETE` | `/api/auth/me` | User | `{ password }` — delete your account |
 
-`PUT /api/auth/me` also accepts `avatarUrl`, and returns a new `token` when the password changes. Reviews accept `photos` (up to 3); likes and comments work on `post` too.
+`PUT /api/auth/me` also accepts `avatarUrl`; changing the password logs out every other device. Reviews accept `photos` (up to 3); likes and comments work on `post` too.
 
 ### Chat to order — `/api/order-chat`
 
@@ -317,7 +341,7 @@ Discover (`GET /api/discover/restaurants`) also accepts `maxPrice`, `maxKcal`, `
 
 ### Live updates (Socket.io)
 
-The API server also accepts Socket.io connections on the same URL, authenticated with the login JWT (`auth: { token }`). Events: `order:new`, `order:updated`, `notification:new`.
+The API server also accepts Socket.io connections on the same URL, authenticated with the login cookie. Events: `order:new`, `order:updated`, `notification:new`.
 
 ### Restaurants — `/api/restaurants`
 

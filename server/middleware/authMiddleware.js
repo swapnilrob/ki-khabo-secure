@@ -1,60 +1,59 @@
-import jwt from "jsonwebtoken";
 import asyncHandler from "express-async-handler";
 import User from "../models/User.js";
+import { TokenError } from "../crypto/jwt.js";
+import { authenticate, clearSessionCookies } from "../security/sessions.js";
+
+// Who sent this request? Sets req.session and req.user, or throws a TokenError.
+const loadUser = async (req) => {
+  const session = await authenticate(req.headers);
+  if (!session) return false;
+  const user = await User.findById(session.user);
+  if (!user) throw new TokenError("User no longer exists");
+  req.session = session;
+  req.user = user;
+  return true;
+};
 
 export const protect = asyncHandler(async (req, res, next) => {
-  const header = req.headers.authorization;
-
-  if (!header || !header.startsWith("Bearer ")) {
-    res.status(401);
-    throw new Error("Not authorized — no token provided");
-  }
-
-  const token = header.split(" ")[1];
-
-  let decoded;
+  let found;
   try {
-    decoded = jwt.verify(token, process.env.JWT_SECRET);
-  } catch {
+    found = await loadUser(req);
+  } catch (err) {
+    if (!(err instanceof TokenError)) throw err;
     res.status(401);
-    throw new Error("Not authorized — token invalid or expired");
+    throw new Error(`Not authorized — ${err.message}`);
   }
-
-  const user = await User.findById(decoded.id).select("+passwordChangedAt");
-  if (!user) {
+  if (!found) {
     res.status(401);
-    throw new Error("User no longer exists");
+    throw new Error("Not authorized — please log in");
   }
-  if (user.tokenIssuedBeforePasswordChange(decoded.iat)) {
-    res.status(401);
-    throw new Error("Your password was changed — please log in again");
-  }
-  if (!user.isActive) {
+  if (!req.user.isActive) {
     res.status(403);
     throw new Error("This account has been deactivated");
   }
-
-  req.user = user;
   next();
 });
-export const optionalAuth = asyncHandler(async (req, res, next) => {
-  const header = req.headers.authorization;
-  if (!header || !header.startsWith("Bearer ")) return next();
 
-  const token = header.split(" ")[1];
+// For public pages that show a little more to someone who is logged in
+export const optionalAuth = asyncHandler(async (req, res, next) => {
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    const user = await User.findById(decoded.id).select("+passwordChangedAt");
-    if (user && user.isActive && !user.tokenIssuedBeforePasswordChange(decoded.iat)) req.user = user;
-  } catch {
-    // invalid/expired token on a public route — fall through as a guest
+    await loadUser(req);
+    if (req.user && !req.user.isActive) req.user = undefined;
+  } catch (err) {
+    if (!(err instanceof TokenError)) throw err;
+    if (err.expired) {
+      // Still logged in, only the token is old. Answering as if they were a
+      // guest would be wrong, so let the client renew it and ask again.
+      res.status(401);
+      throw new Error("Not authorized — token expired");
+    }
+    clearSessionCookies(res); // ended elsewhere: carry on as a guest
   }
   next();
 });
 
-export const authorize =
-  (...roles) =>
-  (req, res, next) => {
+export const authorize = (...roles) => {
+  const check = (req, res, next) => {
     if (!roles.includes(req.user.role)) {
       res.status(403);
       return next(
@@ -63,6 +62,9 @@ export const authorize =
     }
     next();
   };
+  check.roles = roles; // read by security/tests/access.test.js
+  return check;
+};
 
 // M3-1 / M3-2 (Mostahid) — gates the AI Nutrition Assistant and AI Food
 // Image Recognition, both Premium-only per the feature spec. Must run after

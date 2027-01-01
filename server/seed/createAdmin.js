@@ -2,6 +2,7 @@ import dotenv from "dotenv";
 import mongoose from "mongoose";
 import connectDB from "../config/db.js";
 import User from "../models/User.js";
+import { HASH_FORMAT } from "../security/passwords.js";
 
 dotenv.config();
 
@@ -16,9 +17,15 @@ const createAdmin = async () => {
     process.exit(1);
   }
 
-  const existing = await User.findOne({ email });
+  const existing = await User.findOne({ email }).select("+password");
   if (existing) {
-    console.log(`ℹ️  Admin already exists: ${email}`);
+    if (existing.role === "admin" && !HASH_FORMAT.test(existing.password)) {
+      existing.password = password; // saved with bcrypt: hash it again our way
+      await existing.save();
+      console.log(`✅ Admin password re-hashed: ${email}`);
+    } else {
+      console.log(`ℹ️  Admin already exists: ${email}`);
+    }
     await mongoose.disconnect();
     process.exit(0);
   }

@@ -15,6 +15,8 @@ import RewardHistory from "../models/RewardHistory.js";
 import Order from "../models/Order.js";
 import Image from "../models/Image.js";
 import { deleteUserKeys } from "../security/keyStore.js";
+import { endUserSessions } from "../security/sessions.js";
+import { deleteLoginCodes } from "../security/loginCodes.js";
 
 // Permanently delete a food-seeker account and what belongs to it.
 //
@@ -78,5 +80,5 @@ export const deleteUserAccount = async (userId) => {
 
   await Order.updateMany({ user: userId }, { $unset: { secure: 1 } });
   await User.deleteOne({ _id: userId });
-  await deleteUserKeys(userId);
+  await Promise.all([deleteUserKeys(userId), endUserSessions(userId), deleteLoginCodes(userId)]);
 };
