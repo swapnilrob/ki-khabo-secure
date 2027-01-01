@@ -128,13 +128,17 @@ export const createCheckout = asyncHandler(async (req, res) => {
 export const verifyCheckout = asyncHandler(async (req, res) => {
   const { sessionId } = req.body;
 
-  if (!sessionId) {
+  if (typeof sessionId !== "string" || !sessionId) {
     res.status(400);
     throw new Error("Session ID is required");
   }
 
   // Check if this session was already used
   const existingSub = await Subscription.findOne({ transactionId: sessionId });
+  if (existingSub && !existingSub.user.equals(req.user._id)) {
+    res.status(403);
+    throw new Error("Session does not belong to this user");
+  }
   if (existingSub) {
     return res.json({
       success: true,
